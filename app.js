@@ -1047,7 +1047,7 @@ function graphHTML(finds, cab) {
   const nodes = cab.map((m, i) => { const [x, y] = pos[i]; const [c1, c2] = palOf(m.en || m.name); const nm = m.name.length > 16 ? m.name.slice(0, 15) + "…" : m.name;
     return `<g class="node" data-i="${i}" style="cursor:pointer"><circle cx="${x}" cy="${y}" r="26"/>
       <rect x="${x - 14}" y="${y - 6}" width="28" height="12" rx="6" fill="${c1}"/><rect x="${x}" y="${y - 6}" width="14" height="12" rx="6" fill="${c2}" stroke="${c1}" stroke-width="1"/>
-      <text x="${x}" y="${y + 46}">${esc(nm)}</text></g>`; }).join("");
+      <text x="${x}" y="${y + 52}">${esc(nm)}</text></g>`; }).join("");
   return `<div class="graph fade" id="graph"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="خريطة التداخلات">${edges}${nodes}</svg>
     <div class="legend"><span><i style="background:#d92d20"></i>مهم</span><span><i style="background:#f79009"></i>متوسط</span><span><i style="background:#2e90fa"></i>بسيط</span><span>اضغط على دواء لتمييز تداخلاته</span></div></div>`;
 }
