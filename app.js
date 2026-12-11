@@ -229,7 +229,7 @@ function searchHTML(big = true) {
   return `<div class="search" ${big ? "" : 'style="margin:0"'}>
     <form class="sbox" id="sform" autocomplete="off">
       <span class="ic">${ic("search")}</span>
-      <input id="sq" type="search" placeholder="اكتب اسم الدواء… مثل: بنادول، Augmentin، metformin" aria-label="اسم الدواء" enterkeyhint="search">
+      <input id="sq" type="search" placeholder="اسم الدواء… مثل بنادول" aria-label="اسم الدواء" enterkeyhint="search">
       <button type="button" class="btn camb" id="camOpen" title="صوّر العلبة" aria-label="صوّر العلبة">${ic("camera")}</button>
       <button class="btn pri" type="submit">ابحث</button>
     </form>
@@ -627,25 +627,30 @@ function home() {
   app.innerHTML = `<section class="wrap hero">
     <div class="fx" aria-hidden="true">
       <span class="blob a"></span><span class="blob b"></span><span class="blob c"></span>
-      ${[["pill", "top:24px;right:4%;--d:9s", 92, ""], ["stethoscope", "top:300px;right:1%;--d:11s;--dl:-3s", 78, ""], ["syringe", "top:40px;left:6%;--d:10s;--dl:-5s", 74, "hide-m"],
+      ${[["pill", "top:24px;right:4%;--d:9s", 92, ""], ["stethoscope", "top:300px;right:1%;--d:11s;--dl:-3s", 78, "hide-m"], ["syringe", "top:40px;left:6%;--d:10s;--dl:-5s", 74, "hide-m"],
          ["thermometer", "top:250px;left:2%;--d:12s;--dl:-2s", 64, "hide-m"], ["bandage", "top:130px;left:22%;--d:13s;--dl:-6s", 46, "hide-m"], ["dna", "top:300px;right:22%;--d:14s;--dl:-4s", 50, "hide-m"]]
         .map(([n, st, sz, cls]) => `<img class="f3 ${cls}" src="img/3d/${n}.webp" style="${st}" width="${sz}" height="${sz}" alt="">`).join("")}
       <span class="tab" style="--w:44px;top:150px;right:16%;--dl:-4s"></span><span class="tab" style="--w:30px;top:20px;left:20%;--d:14s"></span>
       ${plus("top:120px;left:14%;width:26px")}${plus("top:260px;right:24%;width:18px;animation-delay:-5s")}
       <svg class="mol" viewBox="0 0 180 120"><line x1="20" y1="60" x2="70" y2="30"/><line x1="70" y1="30" x2="120" y2="60"/><line x1="120" y1="60" x2="160" y2="30"/><line x1="70" y1="30" x2="70" y2="4"/><line x1="120" y1="60" x2="120" y2="105"/><circle cx="20" cy="60" r="7"/><circle cx="70" cy="30" r="7"/><circle cx="120" cy="60" r="7"/><circle cx="160" cy="30" r="7"/><circle cx="120" cy="105" r="6"/></svg>
     </div>
-    <span class="eyebrow fade">${ic("shield")} مبني على النشرات الرسمية للأدوية</span>
-    <h1 class="fade">اعرف دواءك <em>من مصدره الرسمي</em>، بلغة تفهمها.</h1>
-    <p class="lead fade">اكتب اسم الدواء أو صوّر علبته، ونشرح لك نشرته الرسمية بالعربية، مع ما يخصك أنت حسب عمرك وحالتك الصحية. كل معلومة مربوطة بنصها الأصلي.</p>
+    <span class="eyebrow fade">${flag("om", 13)} مرجعك الأول: وزارة الصحة العُمانية</span>
+    <h1 class="fade">اعرف دواءك<br><em>من مصدره الرسمي</em></h1>
+    <p class="lead fade">اكتب اسم الدواء أو صوّر العلبة</p>
+    <div class="perks fade">
+      <span>${i3("pill", 22)} مسجّل في عُمان وسعره</span>
+      <span>${i3("page", 22)} شرح عربي من النشرة</span>
+      <span>${i3("stethoscope", 22)} جرعتك حسب عمرك</span>
+    </div>
     ${searchHTML()}
     <div class="chips">
       ${recent.length ? `<span class="lbl">بحثت مؤخراً:</span>` + recent.map((r) => `<button class="chip" data-rx="${esc(r.rxcui)}" data-n="${esc(r.n)}">${esc(r.n)}</button>`).join("")
         : `<span class="lbl">جرّب:</span>` + ["بنادول", "بروفين", "أوجمنتين", "جلوكوفاج"].map((n) => `<button class="chip" data-t="${n}">${n}</button>`).join("")}
     </div>
     <div class="stats">
-      <div class="stat"><b id="stLab" data-suf="+">0</b><span>نشرة رسمية في قاعدة FDA</span></div>
-      <div class="stat"><b id="stSrc">0</b><span>جهات رقابية حكومية</span></div>
-      <div class="stat"><b id="stVer" data-suf="%">0</b><span>من الجمل مطابقة للنشرة</span></div>
+      <div class="stat"><b id="stOm">0</b><span>دواء مسجّل في عُمان</span></div>
+      <div class="stat"><b id="stSrc">0</b><span>جهات رقابية رسمية</span></div>
+      <div class="stat"><b id="stVer" data-suf="%">0</b><span>جمل مطابقة للنشرة</span></div>
     </div>
   </section>
   <div class="ticker" aria-label="أدوية شائعة"><div class="row">${[...TICK, ...TICK].map((n) => { const [a, b] = palOf(n); return `<button data-t="${n}"><i style="--c1:${a};--c2:${b}"></i>${n}</button>`; }).join("")}</div></div>
@@ -673,7 +678,7 @@ function home() {
   $$(".chip[data-rx]").forEach((b) => b.onclick = () => (location.hash = `#/drug/${b.dataset.rx}?n=${encodeURIComponent(b.dataset.n)}`));
   const hp = $("#hpProf"); if (hp) hp.onclick = goProfile;
   countUp($("#stSrc"), 3, 900); countUp($("#stVer"), 100, 1600);
-  getJSON(`${FDA}?limit=1`, { ttl: 86400e3 }).then((j) => { const n = j?.meta?.results?.total; if (n) countUp($("#stLab"), n, 1800); }).catch(() => {});
+  omanData().then((d) => countUp($("#stOm"), d.meta.count || d.items.length, 1600)).catch(() => {});
 }
 
 /* ---------- DRUG PAGE ---------- */
