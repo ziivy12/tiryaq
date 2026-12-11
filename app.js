@@ -19,6 +19,83 @@ const BAD_TXT = /[\u0400-\u04FF\u3040-\u30FF\u4E00-\u9FFF]|[a-z][\u0600-\u06FF]|
 const okTxt = (t) => typeof t === "string" && t.trim() && !BAD_TXT.test(t);
 let AI_READY = null;
 
+/* ---------- site look settings (from the admin page) + anonymous visit counter ---------- */
+const RPC = "https://ndivzngrcfqasrrnbqpc.supabase.co/rest/v1/rpc/";
+const SBK = "sb_publishable_MTvYpnPzklb7ZXlTWj15VA_6vOChQQ0";
+const rpc = (fn, args = {}) => fetch(RPC + fn, { method: "POST", headers: { apikey: SBK, "Content-Type": "application/json" }, body: JSON.stringify(args), keepalive: true });
+const PREVIEW = (() => { try { return window.self !== window.top && window.parent.location.origin === location.origin; } catch { return false; } })();
+let CFG = {}; try { CFG = JSON.parse(localStorage.getItem("tq_cfg") || "{}") || {}; } catch {}
+const cf = (k, d) => (typeof CFG[k] === "string" && CFG[k].trim()) ? CFG[k].trim() : d;
+const cfOn = (k) => CFG[k] !== false;
+const cfList = (k, d) => { const v = cf(k, ""); const l = v ? v.split(/[,،\n]+/).map((x) => x.trim()).filter(Boolean) : []; return l.length ? l : d; };
+const THEMES = {
+  green: ["#0d4f43", "#14705f", "#e7f1ee", "#f1f7f5"], blue: ["#16407a", "#1f5fb4", "#e8eff9", "#f2f6fc"], teal: ["#0b5563", "#13808f", "#e5f3f5", "#f0f8f9"],
+  purple: ["#3f2a78", "#5b3fa8", "#efeaf8", "#f6f3fb"], maroon: ["#6e1f2a", "#94303e", "#f7e9eb", "#fbf3f4"], navy: ["#14213d", "#25407a", "#e9ecf3", "#f3f5f9"],
+};
+function applyCfg() {
+  const t = THEMES[CFG.theme] || THEMES.green, R = document.documentElement.style;
+  ["--pri", "--pri2", "--pri-soft", "--pri-tint"].forEach((v, i) => R.setProperty(v, t[i]));
+  const mt = $('meta[name="theme-color"]'); if (mt) mt.content = t[0];
+  // announcement bar
+  let an = $("#annc"); const dis = localStorage.getItem("tq_annc_x") === String(CFG._u || "");
+  if (CFG.ann_on && cf("ann_text", "") && (PREVIEW || !dis)) {
+    if (!an) { an = document.createElement("div"); an.id = "annc"; $("#top").after(an); }
+    const link = cf("ann_link", "");
+    an.className = "annc t-" + (["info", "warn", "ok", "red"].includes(CFG.ann_type) ? CFG.ann_type : "info");
+    an.innerHTML = `<div class="wrap"><span class="an-t">${esc(cf("ann_text", ""))}${/^https?:\/\//.test(link) ? ` <a href="${esc(link)}" target="_blank" rel="noopener">${esc(cf("ann_link_text", "التفاصيل"))}</a>` : ""}</span><button aria-label="إغلاق">✕</button></div>`;
+    an.querySelector("button").onclick = () => { localStorage.setItem("tq_annc_x", String(CFG._u || "")); an.remove(); };
+  } else if (an) an.remove();
+  // footer
+  const cr = $("#crName"); if (cr) cr.textContent = cf("credit", "محمد الريسي");
+  const wa = $("#waBtn"); if (wa) { const n = cf("wa", "96894257139").replace(/\D/g, ""); wa.href = `https://wa.me/${n}?text=${encodeURIComponent(cf("wa_msg", "مرحباً، أتواصل معك بخصوص موقع ترياق"))}`; wa.style.display = CFG.wa_on === false ? "none" : ""; }
+}
+async function loadCfg() {
+  if (PREVIEW) return;
+  try {
+    const r = await rpc("tiryaq_config"); if (!r.ok) return;
+    const c = await r.json(); if (!c || typeof c !== "object") return;
+    if (c._u === CFG._u) return;
+    CFG = c; localStorage.setItem("tq_cfg", JSON.stringify(c)); applyCfg();
+    if (!parseHash().name && document.activeElement?.id !== "sq") home();
+  } catch {}
+}
+addEventListener("message", (e) => {
+  if (e.origin !== location.origin || e.data?.type !== "tq-preview") return;
+  CFG = e.data.cfg || {}; applyCfg();
+  if (!parseHash().name) { home(); requestAnimationFrame(reveal); }
+});
+// visits: random device id only, no names, no IP stored
+const NOTRACK = PREVIEW || localStorage.getItem("tq_admin") === "1" || (/^(localhost|127\.)/.test(location.hostname) && !localStorage.getItem("tq_track_test"));
+const UA = navigator.userAgent;
+const DEV = /iPad|Tablet/i.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1) || (/Android/.test(UA) && !/Mobi/.test(UA)) ? "tablet" : /Mobi|iPhone|Android/i.test(UA) ? "mobile" : "desktop";
+const OS = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1) ? "iOS" : /Android/.test(UA) ? "Android" : /Windows/.test(UA) ? "Windows" : /Mac OS X/.test(UA) ? "macOS" : /Linux|CrOS/.test(UA) ? "Linux" : "other";
+const BR = /Instagram/.test(UA) ? "Instagram" : /FBAN|FBAV/.test(UA) ? "Facebook" : /Snapchat/.test(UA) ? "Snapchat" : /musical_ly|TikTok|Bytedance/i.test(UA) ? "TikTok" : /WhatsApp/.test(UA) ? "WhatsApp"
+  : /Edg\//.test(UA) ? "Edge" : /SamsungBrowser/.test(UA) ? "Samsung" : /OPR\//.test(UA) ? "Opera" : /Firefox|FxiOS/.test(UA) ? "Firefox" : /CriOS|Chrome/.test(UA) ? "Chrome" : /Safari/.test(UA) ? "Safari" : "other";
+const VIS = (() => {
+  let v = "", nv = false;
+  try { v = localStorage.getItem("tq_vid") || ""; if (!v) { v = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)); localStorage.setItem("tq_vid", v); nv = true; } } catch { v = "nostore"; }
+  return { v, nv };
+})();
+function sessionId() {
+  const now = Date.now(); let s = localStorage.getItem("tq_sid"), t = +localStorage.getItem("tq_sid_t") || 0, fresh = false;
+  if (!s || now - t > 30 * 60e3) { s = now.toString(36) + Math.random().toString(36).slice(2, 8); localStorage.setItem("tq_sid", s); fresh = true; }
+  localStorage.setItem("tq_sid_t", now); return { s, fresh };
+}
+function refSrc() {
+  const u = new URLSearchParams(location.search).get("utm_source"); if (u) return u.slice(0, 40);
+  try { const h = new URL(document.referrer).hostname; return h && h !== location.hostname ? h.replace(/^www\./, "") : ""; } catch { return ""; }
+}
+function track(kind, x = {}) {
+  if (NOTRACK) return;
+  try {
+    const ss = sessionId();
+    const p = { kind, vid: VIS.v, sid: ss.s, nv: VIS.nv && kind === "view", dev: DEV, os: OS, br: BR, app: matchMedia("(display-mode: standalone)").matches || navigator.standalone === true, ...x };
+    if (kind === "view" && ss.fresh) p.ref = refSrc();
+    VIS.nv = false;
+    rpc("tiryaq_track", { p }).catch(() => {});
+  } catch {}
+}
+
 /* ---------- small utils ---------- */
 function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("on"); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("on"), 2600); }
 const memo = new Map();
@@ -217,6 +294,7 @@ function go() {
   stopSpeak();
   $$(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.r === (r.name || "home")));
   (routes[r.name] || home)(r, RUN);
+  track("view", { page: routes[r.name] ? (r.name || "home") : "home", drug: r.name === "drug" ? (r.q.get("n") || r.arg).slice(0, 80) : null });
   window.scrollTo({ top: 0 });
   updateCabCount(); updateProfDot();
   requestAnimationFrame(reveal);
@@ -268,6 +346,7 @@ function bindSearch() {
   $("#camOpen").addEventListener("click", openCam);
 }
 async function openTerm(term, display, rxcui) {
+  if (!rxcui) track("search", { term: String(display || term || "").slice(0, 80) });
   let t = term;
   if (AR_RE.test(t)) { const m = arLookup(t); if (!m) return notFound(display); t = m; }
   if (rxcui) return (location.hash = `#/drug/${rxcui}?n=${encodeURIComponent(display || "")}`);
@@ -634,18 +713,18 @@ function home() {
       ${plus("top:120px;left:14%;width:26px")}${plus("top:260px;right:24%;width:18px;animation-delay:-5s")}
       <svg class="mol" viewBox="0 0 180 120"><line x1="20" y1="60" x2="70" y2="30"/><line x1="70" y1="30" x2="120" y2="60"/><line x1="120" y1="60" x2="160" y2="30"/><line x1="70" y1="30" x2="70" y2="4"/><line x1="120" y1="60" x2="120" y2="105"/><circle cx="20" cy="60" r="7"/><circle cx="70" cy="30" r="7"/><circle cx="120" cy="60" r="7"/><circle cx="160" cy="30" r="7"/><circle cx="120" cy="105" r="6"/></svg>
     </div>
-    <span class="eyebrow fade">${flag("om", 13)} مرجعك الأول: وزارة الصحة العُمانية</span>
-    <h1 class="fade">اعرف دواءك<br><em>من مصدره الرسمي</em></h1>
-    <p class="lead fade">اكتب اسم الدواء أو صوّر العلبة</p>
-    <div class="perks fade">
-      <span>${i3("pill", 22)} سعره الرسمي في عُمان</span>
-      <span>${i3("page", 22)} شرح عربي من النشرة</span>
-      <span>${i3("stethoscope", 22)} جرعتك حسب عمرك</span>
-    </div>
+    <span class="eyebrow fade">${flag("om", 13)} ${esc(cf("eyebrow", "مرجعك الأول: وزارة الصحة العُمانية"))}</span>
+    <h1 class="fade">${esc(cf("h1a", "اعرف دواءك"))}<br><em>${esc(cf("h1b", "من مصدره الرسمي"))}</em></h1>
+    <p class="lead fade">${esc(cf("lead", "اكتب اسم الدواء أو صوّر العلبة"))}</p>
+    ${cfOn("show_perks") ? `<div class="perks fade">
+      <span>${i3("pill", 22)} ${esc(cf("perk1", "سعره الرسمي في عُمان"))}</span>
+      <span>${i3("page", 22)} ${esc(cf("perk2", "شرح عربي من النشرة"))}</span>
+      <span>${i3("stethoscope", 22)} ${esc(cf("perk3", "جرعتك حسب عمرك"))}</span>
+    </div>` : ""}
     ${searchHTML()}
     <div class="chips">
       ${recent.length ? `<span class="lbl">بحثت مؤخراً:</span>` + recent.map((r) => `<button class="chip" data-rx="${esc(r.rxcui)}" data-n="${esc(r.n)}">${esc(r.n)}</button>`).join("")
-        : `<span class="lbl">جرّب:</span>` + ["بنادول", "بروفين", "أوجمنتين", "جلوكوفاج"].map((n) => `<button class="chip" data-t="${n}">${n}</button>`).join("")}
+        : `<span class="lbl">جرّب:</span>` + cfList("try", ["بنادول", "بروفين", "أوجمنتين", "جلوكوفاج"]).slice(0, 8).map((n) => `<button class="chip" data-t="${n}">${n}</button>`).join("")}
     </div>
     <div class="stats">
       <div class="stat"><b id="stOm">0</b><span>دواء مسجّل في عُمان</span></div>
@@ -653,7 +732,7 @@ function home() {
       <div class="stat"><b id="stVer" data-suf="%">0</b><span>جمل مطابقة للنشرة</span></div>
     </div>
   </section>
-  <div class="ticker" aria-label="أدوية شائعة"><div class="row">${[...TICK, ...TICK].map((n) => { const [a, b] = palOf(n); return `<button data-t="${n}"><i style="--c1:${a};--c2:${b}"></i>${n}</button>`; }).join("")}</div></div>
+  <div class="ticker" aria-label="أدوية شائعة"><div class="row">${(() => { const T = cfList("ticker", TICK); return [...T, ...T]; })().map((n) => { const [a, b] = palOf(n); return `<button data-t="${n}"><i style="--c1:${a};--c2:${b}"></i>${n}</button>`; }).join("")}</div></div>
   <section class="wrap">
     ${p ? "" : `<div class="profcta rv"><div class="pi2">${i3("clipboard", 56)}</div><div><h3>ملفك الصحي يجعل الشرح لك أنت</h3><p>العمر، الحمل، والأمراض المزمنة مثل الكبد والكلى والضغط والسكري. مرة واحدة، ويُحفظ في جهازك فقط.</p></div><button class="btn pri" id="hpProf">أنشئ ملفي</button></div>`}
     <div class="feat">
@@ -673,6 +752,9 @@ function home() {
       </div>
     </div>
   </section>`;
+  // sections the admin turned off
+  [["show_stats", ".hero .stats"], ["show_ticker", ".ticker"], ["show_profcta", ".profcta"], ["show_feat", ".feat"], ["show_src", ".srcbar"], ["show_how", ".how"]]
+    .forEach(([k, s]) => { if (!cfOn(k)) $$(s).forEach((el) => el.remove()); });
   bindSearch();
   $$(".chip[data-t], .ticker button").forEach((b) => b.onclick = () => openTerm(b.dataset.t, b.dataset.t));
   $$(".chip[data-rx]").forEach((b) => b.onclick = () => (location.hash = `#/drug/${b.dataset.rx}?n=${encodeURIComponent(b.dataset.n)}`));
@@ -842,6 +924,7 @@ function renderDrug(ctx) {
   $("#aCab").onclick = () => {
     const cab = store.get("cab", []);
     if (cab.some((m) => m.setId === L.set_id)) { location.hash = "#/cabinet"; return; }
+    track("cabinet", { drug: String(display || "").slice(0, 80) });
     cab.push({ setId: L.set_id, rxcui: res.rxcui, name: AR_RE.test(display) ? display : (ctx.nameAr || display), en: title(term), ings: res.ings.map((i) => i.name.toLowerCase()), epc, route, otc: isOtc, at: Date.now() });
     store.set("cab", cab); updateCabCount();
     const b = $("#aCab"); b.className = "btn sec added"; b.innerHTML = `${ic("check")} في خزانتي`;
@@ -945,6 +1028,7 @@ async function doAsk(setId, q) {
   if (!q || q.length < 3) return $("#askQ").focus();
   out.innerHTML = `<div class="loading-ai"><span class="spin"></span>نبحث في النشرة الرسمية…</div>`;
   try {
+    track("ask", { drug: (parseHash().q.get("n") || "").slice(0, 80) });
     const r = await ai("ask", { set_id: setId, q }, 90000);
     if (!okTxt(r.answer_ar)) { r.answered = false; r.answer_ar = "تعذرت صياغة إجابة واضحة الآن. حاول إعادة صياغة السؤال، أو اسأل الصيدلي."; r.cites = []; }
     const cites = (r.cites || []).map((c) => { const i = ++QI; return `${citeBtn(c, i)}${quoteBox(c, i)}`; }).join("");
@@ -1238,6 +1322,7 @@ $("#camGo").addEventListener("click", async () => {
       out.innerHTML = `<div class="alert amb">${ic("alert")}<div><p>${esc(r.note_ar || "لم نتمكن من قراءة اسم دواء في الصورة. صوّر الواجهة التي فيها الاسم بإضاءة جيدة.")}</p></div></div>`;
       btn.disabled = false; return;
     }
+    track("scan", { drug: String(r.brand || "").slice(0, 80) });
     const ingTxt = r.ingredients.map((i) => `${i.name}${i.strength ? " " + i.strength : ""}`).join(" + ");
     out.innerHTML = `<div class="readres fade"><div style="font-size:13px;color:var(--mute)">قرأنا على العلبة:</div>
       <div class="rr-n ltr" style="text-align:right">${esc(r.brand || ingTxt)}</div>
@@ -1263,7 +1348,7 @@ $("#camGo").addEventListener("click", async () => {
 });
 
 /* ---------- boot ---------- */
-const APP_VERSION = "17";
+const APP_VERSION = "18";
 if ("serviceWorker" in navigator && location.protocol === "https:") {
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((r) => r.update()).catch(() => {});
 }
@@ -1275,6 +1360,8 @@ fetch("version.txt?t=" + Date.now(), { cache: "no-store" }).then((r) => r.ok ? r
   try { for (const k of await caches.keys()) await caches.delete(k); } catch {}
   location.replace(location.pathname + "?v=" + v + location.hash);
 }).catch(() => {});
+applyCfg();
 aiReady();
 go();
+loadCfg();
 })();

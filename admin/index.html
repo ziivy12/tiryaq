@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>ترياق — لوحة التحكم</title>
+<meta name="theme-color" content="#0d4f43">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#0f1d1a;--ink2:#33443f;--mute:#64746f;--line:#e1e7e4;--line2:#eef2f0;--bg:#f4f7f6;--card:#fff;
+  --pri:#0d4f43;--pri2:#14705f;--soft:#e7f1ee;--tint:#f1f7f5;--red:#b42318;--red-soft:#fef3f2;--amb:#b54708;--amb-soft:#fffaeb;--grn:#067647;--grn-soft:#ecfdf3;--blu:#175cd3;
+  --r:16px;--sh:0 1px 2px rgba(16,24,40,.04),0 1px 3px rgba(16,24,40,.06);--f:"IBM Plex Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif}
+*{box-sizing:border-box}
+html,body{margin:0;max-width:100%;overflow-x:hidden}
+@supports (overflow:clip){html,body{overflow-x:clip}}
+body{font-family:var(--f);color:var(--ink);background:var(--bg);line-height:1.6;font-size:15px;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font-family:inherit;font-size:16px;color:inherit}
+button{cursor:pointer}
+.wrap{max-width:1180px;margin:0 auto;padding:0 18px}
+.num{font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate}
+.hide{display:none!important}
+
+/* login */
+.login{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px;
+  background:radial-gradient(900px 500px at 85% -10%,#cfe7df 0,transparent 60%),radial-gradient(700px 500px at 0% 110%,#d9ece6 0,transparent 60%),var(--bg)}
+.lcard{width:100%;max-width:380px;background:#fff;border-radius:24px;box-shadow:0 24px 60px -24px rgba(13,79,67,.35);padding:30px 26px;text-align:center}
+.lcard img{width:64px;height:64px}
+.lcard h1{font-size:22px;margin:12px 0 4px}
+.lcard p{color:var(--mute);margin:0 0 20px;font-size:14px}
+.pin{width:100%;text-align:center;letter-spacing:.5em;font-size:26px;padding:12px;border:1.5px solid var(--line);border-radius:14px;outline:none;direction:ltr}
+.pin:focus{border-color:var(--pri2);box-shadow:0 0 0 4px var(--soft)}
+.err{color:var(--red);font-size:14px;min-height:22px;margin-top:8px}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--line);background:#fff;border-radius:12px;padding:10px 16px;font-weight:600;font-size:15px;min-height:44px;white-space:nowrap}
+.btn.pri{background:var(--pri);border-color:var(--pri);color:#fff}
+.btn.pri:disabled{opacity:.55}
+.btn.ghost{background:transparent}
+.btn.red{color:var(--red);border-color:#fecdca;background:var(--red-soft)}
+.btn.sm{min-height:36px;padding:6px 12px;font-size:14px}
+.btn.wide{width:100%;margin-top:14px}
+
+/* top bar */
+.top{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.92);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.bar{display:flex;align-items:center;gap:12px;height:60px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;flex:1;min-width:0}
+.brand small{display:block;font-weight:500;color:var(--mute);font-size:12px;line-height:1.2}
+.brand svg{flex:none}
+.tabs{display:flex;gap:6px;padding:10px 0;overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tabs button{border:0;background:transparent;padding:9px 16px;border-radius:999px;font-weight:600;color:var(--mute);white-space:nowrap;font-size:15px}
+.tabs button.on{background:var(--pri);color:#fff}
+
+main{padding:20px 0 60px}
+.sec-h{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:26px 0 12px;flex-wrap:wrap}
+.sec-h h2{font-size:18px;margin:0}
+.sec-h p{margin:2px 0 0;color:var(--mute);font-size:13.5px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh);padding:18px}
+
+/* headline KPIs */
+.hero{display:grid;grid-template-columns:1.3fr repeat(4,1fr);gap:12px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:16px;box-shadow:var(--sh);min-width:0}
+.kpi .l{color:var(--mute);font-size:13.5px;font-weight:500;display:flex;align-items:center;gap:6px}
+.kpi b{display:block;font-size:30px;line-height:1.15;margin-top:6px;font-weight:700}
+.kpi small{color:var(--mute);font-size:12.5px}
+.kpi.live{background:linear-gradient(135deg,var(--pri),var(--pri2));color:#fff;border:0}
+.kpi.live .l,.kpi.live small{color:rgba(255,255,255,.85)}
+.dot{width:9px;height:9px;border-radius:50%;background:#4ade80;box-shadow:0 0 0 0 rgba(74,222,128,.6);animation:pulse 1.8s infinite}
+@keyframes pulse{70%{box-shadow:0 0 0 9px rgba(74,222,128,0)}100%{box-shadow:0 0 0 0 rgba(74,222,128,0)}}
+
+/* range chips */
+.range{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.range button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 13px;font-size:14px;font-weight:500}
+.range button.on{background:var(--soft);border-color:var(--pri2);color:var(--pri);font-weight:700}
+.custom{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.custom input{border:1px solid var(--line);border-radius:10px;padding:7px 10px;font-size:15px;min-width:0;max-width:170px}
+
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.mini{background:#fff;border:1px solid var(--line);border-radius:14px;padding:13px 14px;display:flex;gap:12px;align-items:center;min-width:0}
+.mini img{width:38px;height:38px;flex:none}
+.mini b{display:block;font-size:22px;line-height:1.2}
+.mini span{color:var(--mute);font-size:13px;display:block;line-height:1.35}
+
+/* chart */
+.chart{position:relative;margin-top:6px}
+.chart svg{width:100%;height:240px;display:block;overflow:visible}
+.chart .bar-r{fill:var(--pri2);transition:fill .15s}
+.chart .bar-r:hover{fill:var(--pri)}
+.chart .vline{fill:none;stroke:#f5b14c;stroke-width:2.2}
+.chart text{font-size:11px;fill:var(--mute);font-family:var(--f)}
+.chart .gl{stroke:var(--line2)}
+.legend{display:flex;gap:16px;font-size:13px;color:var(--mute);margin-top:4px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-left:5px}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:#fff;font-size:12.5px;padding:6px 10px;border-radius:8px;white-space:nowrap;transform:translate(-50%,-115%);opacity:0;transition:opacity .1s}
+
+/* lists */
+.lists{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.list h3{font-size:15px;margin:0 0 12px;display:flex;align-items:center;gap:8px}
+.list h3 img{width:24px;height:24px}
+.row{position:relative;display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:9px;margin-bottom:5px;font-size:14px;overflow:hidden;min-width:0}
+.row .fill{position:absolute;inset:0 0 0 auto;background:var(--soft);border-radius:9px;z-index:0}
+.row > *:not(.fill){position:relative;z-index:1}
+.row .k{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .v{font-weight:700}
+.row img.fl{width:20px;height:14px;border-radius:2px;object-fit:cover;box-shadow:0 0 0 1px rgba(0,0,0,.08)}
+.empty{color:var(--mute);font-size:14px;padding:8px 0}
+.hours{display:grid;grid-template-columns:repeat(24,1fr);gap:3px;align-items:end;height:110px;margin-top:6px}
+.hours div{background:var(--pri2);border-radius:3px 3px 0 0;min-height:2px;opacity:.85}
+.hours div.pk{background:#f5b14c;opacity:1}
+.hlab{display:grid;grid-template-columns:repeat(24,1fr);font-size:10px;color:var(--mute);text-align:center;margin-top:4px}
+.note{font-size:13px;color:var(--mute);margin-top:18px;display:flex;gap:8px;align-items:flex-start}
+
+/* editor */
+.ed{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:18px;align-items:start}
+.ed-form .card{margin-bottom:14px}
+.ed-form h3{margin:0 0 4px;font-size:16px;display:flex;align-items:center;gap:8px}
+.ed-form h3 img{width:26px;height:26px}
+.ed-form .d{color:var(--mute);font-size:13px;margin:0 0 14px}
+.fld{margin-bottom:12px}
+.fld label{display:block;font-size:13.5px;font-weight:600;color:var(--ink2);margin-bottom:5px}
+.fld input[type=text],.fld input[type=tel],.fld input[type=url],.fld textarea{width:100%;border:1px solid var(--line);border-radius:11px;padding:10px 12px;outline:none;background:#fff}
+.fld textarea{min-height:70px;resize:vertical;line-height:1.6}
+.fld input:focus,.fld textarea:focus{border-color:var(--pri2);box-shadow:0 0 0 3px var(--soft)}
+.fld .h{font-size:12px;color:var(--mute);margin-top:4px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tg{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line2)}
+.tg:last-child{border-bottom:0}
+.tg span{font-weight:500;font-size:14.5px}
+.sw{position:relative;width:46px;height:28px;flex:none}
+.sw input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer;z-index:1}
+.sw i{position:absolute;inset:0;background:#cfd8d5;border-radius:999px;transition:.2s}
+.sw i::after{content:"";position:absolute;top:3px;right:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:.2s}
+.sw input:checked + i{background:var(--pri2)}
+.sw input:checked + i::after{right:21px}
+.pick{display:flex;gap:8px;flex-wrap:wrap}
+.pick button{border:1.5px solid var(--line);background:#fff;border-radius:11px;padding:7px 12px;font-size:14px;display:flex;align-items:center;gap:7px}
+.pick button.on{border-color:var(--pri);box-shadow:0 0 0 3px var(--soft);font-weight:700}
+.pick .sq{width:16px;height:16px;border-radius:5px}
+.sws{display:flex;gap:10px;flex-wrap:wrap}
+.sws button{width:44px;height:44px;border-radius:12px;border:3px solid #fff;box-shadow:0 0 0 1px var(--line)}
+.sws button.on{box-shadow:0 0 0 3px var(--ink)}
+.prev{position:sticky;top:120px}
+.phone{background:#0f1d1a;border-radius:34px;padding:10px;box-shadow:0 30px 60px -30px rgba(0,0,0,.45)}
+.phone iframe{display:block;width:100%;height:640px;border:0;border-radius:26px;background:#fff}
+.prev .cap{text-align:center;color:var(--mute);font-size:13px;margin-top:8px}
+.savebar{position:sticky;bottom:0;z-index:15;background:rgba(255,255,255,.95);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-top:1px solid var(--line);padding:10px 0;margin-top:10px}
+.savebar .wrap{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.savebar .st{flex:1;font-size:13.5px;color:var(--mute);min-width:140px}
+.savebar .st.dirty{color:var(--amb);font-weight:600}
+.lock{display:flex;gap:10px;align-items:flex-start;background:var(--amb-soft);border:1px solid #fedf89;color:#7a2e0e;border-radius:14px;padding:12px 14px;font-size:14px;margin-bottom:14px}
+.lock img{width:28px;height:28px;flex:none}
+.prevbtn{display:none}
+
+/* security */
+.sec{max-width:560px}
+.sec .card{margin-bottom:14px}
+.sec h3{margin:0 0 6px;font-size:16px}
+.sec p{color:var(--mute);font-size:14px;margin:0 0 12px}
+.ok{color:var(--grn);font-size:14px;min-height:20px;margin-top:8px}
+
+.toast{position:fixed;bottom:24px;left:50%;transform:translate(-50%,30px);background:var(--ink);color:#fff;padding:10px 18px;border-radius:12px;font-size:14px;opacity:0;transition:.25s;z-index:99;pointer-events:none;max-width:90vw}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+.spin{display:inline-block;width:16px;height:16px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sp .7s linear infinite;vertical-align:-3px}
+@keyframes sp{to{transform:rotate(360deg)}}
+
+@media (max-width:1000px){
+  .hero{grid-template-columns:repeat(2,1fr)}
+  .hero .kpi.live{grid-column:1/-1}
+  .lists{grid-template-columns:repeat(2,1fr)}
+  .ed{grid-template-columns:1fr}
+  .prev{display:none;position:fixed;inset:0;z-index:50;background:rgba(15,29,26,.6);padding:16px;place-items:center}
+  .prev.open{display:grid}
+  .prev .phone{width:100%;max-width:400px}
+  .prev .phone iframe{height:calc(100dvh - 120px)}
+  .prev .cap{color:#fff}
+  .prevbtn{display:inline-flex}
+}
+@media (max-width:640px){
+  .wrap{padding:0 14px}
+  .grid4{grid-template-columns:repeat(2,1fr)}
+  .lists{grid-template-columns:1fr}
+  .kpi b{font-size:25px}
+  .two{grid-template-columns:1fr}
+  .brand small{display:none}
+  .chart svg{height:200px}
+  .top .btn .t{display:none}
+}
+</style>
+</head>
+<body>
+
+<section class="login" id="login">
+  <form class="lcard" id="lform" autocomplete="off">
+    <img src="../img/3d/shield.webp" alt="">
+    <h1>لوحة تحكم ترياق</h1>
+    <p>أدخل الرمز السري للدخول</p>
+    <input class="pin" id="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="current-password" aria-label="الرمز السري">
+    <div class="err" id="lerr"></div>
+    <button class="btn pri wide" id="lbtn">دخول</button>
+  </form>
+</section>
+
+<div id="panel" class="hide">
+  <header class="top">
+    <div class="wrap bar">
+      <div class="brand">
+        <svg width="34" height="34" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#0d4f43"/><path d="M16 36.5 35.5 17a7.8 7.8 0 0 1 11 11L27 47.5a7.8 7.8 0 0 1-11-11Z" fill="#fff" opacity=".96"/><path d="M26.2 36.5 35.5 27.2" stroke="#0d4f43" stroke-width="3" stroke-linecap="round"/></svg>
+        <span>ترياق<small>لوحة التحكم</small></span>
+      </div>
+      <a class="btn sm ghost" href="../" target="_blank" rel="noopener">↗ <span class="t">فتح الموقع</span></a>
+    </div>
+    <div class="wrap">
+      <nav class="tabs" id="tabs">
+        <button data-t="stats" class="on">الإحصائيات</button>
+        <button data-t="edit">تعديل الواجهة</button>
+        <button data-t="sec">الأمان</button>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <!-- ================= STATS ================= -->
+    <section class="wrap" id="t-stats">
+      <div class="hero">
+        <div class="kpi live"><div class="l"><span class="dot"></span> على الموقع الآن</div><b class="num" id="kLive">—</b><small>زوار خلال آخر 5 دقائق · يتحدث تلقائياً</small></div>
+        <div class="kpi"><div class="l">اليوم</div><b class="num" id="kToday">—</b><small>زائر</small></div>
+        <div class="kpi"><div class="l">هذا الشهر</div><b class="num" id="kMonth">—</b><small>زائر</small></div>
+        <div class="kpi"><div class="l">هذه السنة</div><b class="num" id="kYear">—</b><small>زائر</small></div>
+        <div class="kpi"><div class="l">منذ الإطلاق</div><b class="num" id="kTotal">—</b><small id="kFirst">زائر</small></div>
+      </div>
+
+      <div class="sec-h">
+        <div><h2>تفاصيل الفترة</h2><p id="rangeLbl">—</p></div>
+        <button class="btn sm" id="refresh">↻ تحديث</button>
+      </div>
+      <div class="card">
+        <div class="range" id="range">
+          <button data-r="today">اليوم</button><button data-r="yday">أمس</button><button data-r="7" class="on">آخر 7 أيام</button>
+          <button data-r="30">آخر 30 يوماً</button><button data-r="month">هذا الشهر</button><button data-r="lmonth">الشهر الماضي</button>
+          <button data-r="year">هذه السنة</button><button data-r="custom">فترة محددة</button>
+        </div>
+        <div class="custom hide" id="custom">
+          <label>من <input type="date" id="dFrom"></label><label>إلى <input type="date" id="dTo"></label>
+          <button class="btn sm pri" id="dGo">عرض</button>
+        </div>
+      </div>
+
+      <div class="grid4" style="margin-top:12px">
+        <div class="mini"><img src="../img/3d/man.webp" alt=""><div><b class="num" id="mVis">—</b><span>زائر مختلف</span></div></div>
+        <div class="mini"><img src="../img/3d/house.webp" alt=""><div><b class="num" id="mSes">—</b><span>زيارة</span></div></div>
+        <div class="mini"><img src="../img/3d/page.webp" alt=""><div><b class="num" id="mViews">—</b><span>صفحة مشاهدة</span></div></div>
+        <div class="mini"><img src="../img/3d/sparkles.webp" alt=""><div><b class="num" id="mNew">—</b><span id="mNewL">زائر جديد</span></div></div>
+        <div class="mini"><img src="../img/3d/search.webp" alt=""><div><b class="num" id="mSearch">—</b><span>عملية بحث</span></div></div>
+        <div class="mini"><img src="../img/3d/camera.webp" alt=""><div><b class="num" id="mScan">—</b><span>تصوير علبة</span></div></div>
+        <div class="mini"><img src="../img/3d/speech.webp" alt=""><div><b class="num" id="mAsk">—</b><span>سؤال عن دواء</span></div></div>
+        <div class="mini"><img src="../img/3d/box.webp" alt=""><div><b class="num" id="mCab">—</b><span>إضافة للخزانة</span></div></div>
+      </div>
+
+      <div class="card" style="margin-top:12px">
+        <div class="list"><h3><img src="../img/3d/calendar.webp" alt=""> <span id="chartT">الزوار يومياً</span></h3></div>
+        <div class="chart" id="chart"><div class="tip" id="tip"></div></div>
+        <div class="legend"><span><i style="background:var(--pri2)"></i>زوار</span><span><i style="background:#f5b14c"></i>صفحات مشاهدة</span></div>
+      </div>
+
+      <div class="lists" style="margin-top:12px">
+        <div class="card list"><h3><img src="../img/3d/pill.webp" alt=""> الأدوية الأكثر مشاهدة</h3><div id="lDrugs"></div></div>
+        <div class="card list"><h3><img src="../img/3d/search.webp" alt=""> أكثر ما يُبحث عنه</h3><div id="lTerms"></div></div>
+        <div class="card list"><h3><img src="../img/3d/link.webp" alt=""> من أين يأتي الزوار</h3><div id="lRef"></div></div>
+        <div class="card list"><h3><img src="../img/3d/health.webp" alt=""> الأجهزة</h3><div id="lDev"></div><div style="height:10px"></div><div id="lApp"></div></div>
+        <div class="card list"><h3><img src="../img/3d/microscope.webp" alt=""> أنظمة التشغيل</h3><div id="lOs"></div></div>
+        <div class="card list"><h3><img src="../img/3d/magic.webp" alt=""> المتصفحات والتطبيقات</h3><div id="lBr"></div></div>
+        <div class="card list"><h3><img src="../img/3d/label.webp" alt=""> الدول</h3><div id="lCountry"></div></div>
+        <div class="card list"><h3><img src="../img/3d/books.webp" alt=""> الصفحات</h3><div id="lPages"></div></div>
+        <div class="card list"><h3><img src="../img/3d/alarm.webp" alt=""> أوقات الذروة <small style="color:var(--mute);font-weight:500">(بتوقيت عُمان)</small></h3><div id="lHours"></div></div>
+      </div>
+      <div class="note"><img src="../img/3d/shield.webp" width="20" height="20" alt=""> العدّاد لا يحفظ أسماء ولا أرقام ولا عناوين IP: كل جهاز له رقم عشوائي فقط. زياراتك أنت من الأجهزة التي سجلت منها الدخول لا تُحسب.</div>
+    </section>
+
+    <!-- ================= EDIT ================= -->
+    <section class="wrap hide" id="t-edit">
+      <div class="lock"><img src="../img/3d/noentry.webp" alt=""><div><b>الأدوية والمعلومات الطبية لا تُعدّل من هنا.</b> هذه الصفحة للشكل والنصوص العامة فقط؛ بيانات الأدوية تأتي من مصادرها الرسمية كما هي.</div></div>
+      <div class="ed">
+        <div class="ed-form" id="edForm">
+          <div class="card">
+            <h3><img src="../img/3d/bell.webp" alt=""> شريط إعلان أعلى الموقع</h3>
+            <p class="d">رسالة قصيرة تظهر لكل الزوار أسفل الشريط العلوي، ويقدر الزائر يقفلها.</p>
+            <div class="tg"><span>إظهار الإعلان</span><label class="sw"><input type="checkbox" data-k="ann_on"><i></i></label></div>
+            <div class="fld" style="margin-top:10px"><label>نص الإعلان</label><textarea data-k="ann_text" maxlength="220" placeholder="مثال: أضفنا أسعار الأدوية الجديدة من قائمة وزارة الصحة"></textarea></div>
+            <div class="fld"><label>لون الإعلان</label>
+              <div class="pick" data-pick="ann_type">
+                <button data-v="info"><span class="sq" style="background:#e7f1ee;border:1px solid #14705f"></span>معلومة</button>
+                <button data-v="ok"><span class="sq" style="background:#ecfdf3;border:1px solid #067647"></span>خبر سار</button>
+                <button data-v="warn"><span class="sq" style="background:#fffaeb;border:1px solid #b54708"></span>تنبيه</button>
+                <button data-v="red"><span class="sq" style="background:#fef3f2;border:1px solid #b42318"></span>مهم جداً</button>
+              </div>
+            </div>
+            <div class="two">
+              <div class="fld"><label>رابط (اختياري)</label><input type="url" data-k="ann_link" placeholder="https://…" dir="ltr"></div>
+              <div class="fld"><label>نص الرابط</label><input type="text" data-k="ann_link_text" placeholder="التفاصيل" maxlength="30"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3><img src="../img/3d/house.webp" alt=""> الواجهة الرئيسية</h3>
+            <p class="d">اترك الحقل فاضي ليرجع للنص الأصلي (يظهر باللون الرمادي).</p>
+            <div class="fld"><label>السطر الصغير فوق العنوان</label><input type="text" data-k="eyebrow" maxlength="60" placeholder="مرجعك الأول: وزارة الصحة العُمانية"></div>
+            <div class="two">
+              <div class="fld"><label>العنوان — السطر الأول</label><input type="text" data-k="h1a" maxlength="40" placeholder="اعرف دواءك"></div>
+              <div class="fld"><label>العنوان — السطر الثاني (ملوّن)</label><input type="text" data-k="h1b" maxlength="40" placeholder="من مصدره الرسمي"></div>
+            </div>
+            <div class="fld"><label>الجملة تحت العنوان</label><input type="text" data-k="lead" maxlength="90" placeholder="اكتب اسم الدواء أو صوّر العلبة"></div>
+            <div class="tg"><span>إظهار المزايا الثلاث</span><label class="sw"><input type="checkbox" data-k="show_perks" data-def="1"><i></i></label></div>
+            <div class="fld" style="margin-top:10px"><label>الميزة 1</label><input type="text" data-k="perk1" maxlength="34" placeholder="سعره الرسمي في عُمان"></div>
+            <div class="two">
+              <div class="fld"><label>الميزة 2</label><input type="text" data-k="perk2" maxlength="34" placeholder="شرح عربي من النشرة"></div>
+              <div class="fld"><label>الميزة 3</label><input type="text" data-k="perk3" maxlength="34" placeholder="جرعتك حسب عمرك"></div>
+            </div>
+            <div class="fld"><label>أمثلة «جرّب» تحت البحث</label><input type="text" data-k="try" maxlength="160" placeholder="بنادول، بروفين، أوجمنتين، جلوكوفاج"><div class="h">افصل بينها بفاصلة. حتى 8 أسماء.</div></div>
+            <div class="fld"><label>أسماء الشريط المتحرك</label><textarea data-k="ticker" maxlength="600" placeholder="بنادول، بروفين، أوجمنتين، جلوكوفاج، كونكور، نيكسيوم…"></textarea><div class="h">افصل بينها بفاصلة. الضغط على الاسم يبحث عنه.</div></div>
+          </div>
+
+          <div class="card">
+            <h3><img src="../img/3d/clipboard.webp" alt=""> أقسام الصفحة الرئيسية</h3>
+            <p class="d">أظهر أو أخفِ أي قسم.</p>
+            <div class="tg"><span>الأرقام (أدوية عُمان، الجهات، المطابقة)</span><label class="sw"><input type="checkbox" data-k="show_stats" data-def="1"><i></i></label></div>
+            <div class="tg"><span>الشريط المتحرك للأدوية</span><label class="sw"><input type="checkbox" data-k="show_ticker" data-def="1"><i></i></label></div>
+            <div class="tg"><span>دعوة «ملفك الصحي»</span><label class="sw"><input type="checkbox" data-k="show_profcta" data-def="1"><i></i></label></div>
+            <div class="tg"><span>بطاقات المزايا الأربع</span><label class="sw"><input type="checkbox" data-k="show_feat" data-def="1"><i></i></label></div>
+            <div class="tg"><span>شريط المصادر الرسمية</span><label class="sw"><input type="checkbox" data-k="show_src" data-def="1"><i></i></label></div>
+            <div class="tg"><span>«كيف يعمل ترياق؟»</span><label class="sw"><input type="checkbox" data-k="show_how" data-def="1"><i></i></label></div>
+          </div>
+
+          <div class="card">
+            <h3><img src="../img/3d/magic.webp" alt=""> لون الموقع</h3>
+            <p class="d">اللون الأساسي للأزرار والعناوين في كل الموقع.</p>
+            <div class="sws" data-pick="theme">
+              <button data-v="green" style="background:#0d4f43" title="أخضر ترياق"></button>
+              <button data-v="teal" style="background:#0b5563" title="فيروزي"></button>
+              <button data-v="blue" style="background:#16407a" title="أزرق"></button>
+              <button data-v="navy" style="background:#14213d" title="كحلي"></button>
+              <button data-v="purple" style="background:#3f2a78" title="بنفسجي"></button>
+              <button data-v="maroon" style="background:#6e1f2a" title="عنابي"></button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3><img src="../img/3d/speech.webp" alt=""> أسفل الموقع والتواصل</h3>
+            <p class="d">رقم الطوارئ والتنبيه الطبي ثابتان ولا يُغيّران.</p>
+            <div class="fld"><label>اسم المصمم في «تصميم وتطوير»</label><input type="text" data-k="credit" maxlength="40" placeholder="محمد الريسي"></div>
+            <div class="tg"><span>زر واتساب للتواصل</span><label class="sw"><input type="checkbox" data-k="wa_on" data-def="1"><i></i></label></div>
+            <div class="two" style="margin-top:10px">
+              <div class="fld"><label>رقم واتساب (مع رمز الدولة)</label><input type="tel" data-k="wa" maxlength="16" placeholder="96894257139" dir="ltr"></div>
+              <div class="fld"><label>الرسالة الجاهزة</label><input type="text" data-k="wa_msg" maxlength="120" placeholder="مرحباً، أتواصل معك بخصوص موقع ترياق"></div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="prev" id="prev">
+          <div class="phone"><iframe id="pv" src="../" title="معاينة الموقع"></iframe></div>
+          <div class="cap">معاينة مباشرة — التغييرات لا تظهر للزوار إلا بعد «حفظ ونشر» <button class="btn sm prevbtn" id="pvClose" style="margin-top:8px">إغلاق المعاينة</button></div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ================= SECURITY ================= -->
+    <section class="wrap hide sec" id="t-sec">
+      <div class="card">
+        <h3>تغيير الرمز السري</h3>
+        <p>من 6 إلى 8 أرقام.</p>
+        <div class="fld"><label>الرمز الحالي</label><input type="password" class="pin" id="pOld" inputmode="numeric" maxlength="8" style="font-size:20px;letter-spacing:.3em"></div>
+        <div class="fld"><label>الرمز الجديد</label><input type="password" class="pin" id="pNew" inputmode="numeric" maxlength="8" style="font-size:20px;letter-spacing:.3em"></div>
+        <button class="btn pri" id="pSave">حفظ الرمز الجديد</button>
+        <div class="err" id="pErr"></div><div class="ok" id="pOk"></div>
+      </div>
+      <div class="card">
+        <h3>زياراتي</h3>
+        <p>زياراتك للموقع من هذا الجهاز لا تُحسب في الإحصائيات حتى تبقى الأرقام حقيقية.</p>
+        <div class="tg"><span>لا تحسب زياراتي من هذا الجهاز</span><label class="sw"><input type="checkbox" id="noCount"><i></i></label></div>
+      </div>
+      <div class="card">
+        <h3>الخروج</h3>
+        <p>الدخول يبقى محفوظاً على هذا الجهاز. إذا فقدت جهازاً سجّل الخروج من كل الأجهزة.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="out1">تسجيل الخروج</button><button class="btn red" id="outAll">الخروج من كل الأجهزة</button></div>
+      </div>
+    </section>
+  </main>
+
+  <div class="savebar hide" id="savebar">
+    <div class="wrap">
+      <span class="st" id="saveSt">لا توجد تغييرات</span>
+      <button class="btn sm prevbtn" id="pvOpen">👁 معاينة</button>
+      <button class="btn sm ghost" id="undo">تراجع</button>
+      <button class="btn sm ghost" id="reset">الافتراضي</button>
+      <button class="btn pri" id="save">حفظ ونشر</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script src="admin.js?v=1"></script>
+</body>
+</html>
