@@ -253,7 +253,7 @@ details.rs .body{padding:0 16px 16px;direction:ltr;text-align:left;font-family:v
 .sheet .sh-top{display:flex;align-items:center;gap:10px;margin-bottom:6px}
 .sheet .sh-top button{margin-inline-start:auto}
 .sheet p.d{color:var(--mute);margin:0 0 16px;font-size:14.5px}
-.drop{border:1.5px dashed #c8d4cf;border-radius:16px;padding:26px;text-align:center;color:var(--ink2);background:var(--pri-tint)}
+.drop{display:block;cursor:pointer;border:1.5px dashed #c8d4cf;border-radius:16px;padding:26px;text-align:center;color:var(--ink2);background:var(--pri-tint)}
 .thumbs{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
 .thumbs div{position:relative;width:84px;height:84px;border-radius:12px;overflow:hidden;border:1px solid var(--line)}
 .thumbs img{width:100%;height:100%;object-fit:cover}
@@ -295,6 +295,11 @@ footer.ft b{color:var(--ink2)}
   .sec{padding:16px}
   .askrow{flex-direction:column}
   .acts .btn{flex:1 1 auto}
+  .cite{line-height:26px;padding:0 9px;font-size:12.5px}
+  .quote .qh a{padding:6px 0}
+  .source{font-size:13.5px}
+  .variants{gap:6px}
+  .variants button{padding:7px 12px}
 }
 @media print{
   header.top,.acts,.ask,.variants,footer.ft,.search,.raw,.cite,.note .btn{display:none!important}
