@@ -134,6 +134,13 @@ The answer must address exactly what was asked, and every cited quote must direc
 If the label does not answer the question, set "answered": false and say clearly in Arabic that the official label does not mention this and the patient should ask their pharmacist or doctor. Never guess.
 Return ONLY JSON: {"answered": true, "answer_ar": "إجابة واضحة ومباشرة في 1-4 جمل", "cites": [{"s":"section_key","q":"verbatim quote"}]}`;
 
+const PERSONAL = `You are a clinical pharmacist. A patient shares their profile. Using ONLY the official FDA label text provided, extract what applies to THIS patient.
+${RULES}
+- "dose": the label's dosing statement(s) for the patient's age group, exactly as the label states them (with the strength of one unit). If the label uses weight-based doses (mg/kg), do NOT calculate: quote the rule and say the pharmacist or doctor must calculate it. If the patient's age is outside what the label covers, say exactly what the label says to do (e.g. ask a doctor).
+- "alerts": label statements that match the patient's conditions, pregnancy/breastfeeding, age 65+, or their other medicines. level: "stop" = do not use / contraindicated for them; "ask" = ask a doctor or pharmacist first / use with caution; "info" = good to know. "about" = the condition or medicine it relates to, in Arabic.
+- Only include an alert if the label really mentions that condition/medicine (or its class). Never invent. Empty lists are fine.
+Return ONLY JSON: {"dose":[{"t":"","s":"","q":""}], "alerts":[{"level":"stop|ask|info","about":"","t":"","s":"","q":""}], "note_ar":"جملة قصيرة تلخص ما يخص المريض"}`;
+
 const INTERACT = `You are a clinical pharmacist. A patient keeps these medicines at home. For each finding below, the evidence quotes come verbatim from official FDA labels (or from an automatic duplicate-ingredient / same-class check). Explain each finding in Arabic using ONLY that evidence.
 A bracketed table caption at the start of a quote (e.g. "[Table 3: Drugs that Can Increase the Risk of Bleeding]") tells what the listed drugs do; use it.
 Severity: "high" if the evidence says contraindicated, increased risk of bleeding with an anticoagulant, do not use, avoid, boxed warning, serious bleeding/serotonin syndrome/overdose risk, or the same active ingredient twice; "moderate" if it says use caution, monitor, dose adjustment, may increase/decrease effect; "low" if minor; "info" if the quote actually says no clinically significant interaction.
@@ -273,6 +280,86 @@ async function ask(setId: string, q: string) {
   };
 }
 
+async function personal(setId: string, prof: any) {
+  const L = await fetchLabel(setId);
+  const secs = sectionsOf(L);
+  const P = {
+    age: Math.max(0, Math.min(120, Number(prof?.age) || 0)),
+    sex: prof?.sex === "f" ? "female" : prof?.sex === "m" ? "male" : "",
+    pregnant: !!prof?.pregnant, breastfeeding: !!prof?.breastfeeding,
+    conditions: (Array.isArray(prof?.conditions) ? prof.conditions : []).map((x: any) => String(x).slice(0, 60)).slice(0, 15),
+    other_medicines: (Array.isArray(prof?.meds) ? prof.meds : []).map((x: any) => String(x).slice(0, 80)).slice(0, 12),
+    allergies: String(prof?.allergies || "").slice(0, 120),
+  };
+  const out = await ai(`${PERSONAL}\n\nPATIENT PROFILE: ${JSON.stringify(P)}\n\n${labelBlock(secs)}`);
+  const r = out.json || {};
+  const stats = { ok: 0, drop: 0 };
+  const dose = verifyList(r.dose, secs, stats);
+  const alerts: any[] = [];
+  for (const a of (Array.isArray(r.alerts) ? r.alerts : [])) {
+    const v = verifyList([a], secs, stats)[0];
+    if (v) alerts.push({ ...v, level: ["stop", "ask", "info"].includes(a.level) ? a.level : "ask", about: String(a.about || "").slice(0, 60) });
+  }
+  return { ok: true, dose, alerts, note_ar: String(r.note_ar || "").slice(0, 300), verified: stats.ok, dropped: stats.drop, model: out.model };
+}
+
+// ---------- Saudi FDA registered-products list (official public registry) ----------
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140 Safari/537.36";
+const strip = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&nbsp;/g, " ").replace(/&#039;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ").trim();
+async function sfdaDetail(path: string) {
+  try {
+    const r = await fetch("https://www.sfda.gov.sa" + path, { headers: { "user-agent": UA, "accept-language": "en" }, signal: AbortSignal.timeout(12000) });
+    const t = strip((await r.text()).replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, ""));
+    const i = t.indexOf("Trade Name"); if (i < 0) return {};
+    const seg = t.slice(i, i + 2500);
+    const F = ["Trade Name", "Scientific Name", "Strength", "Strength Unit", "Dosage Form", "Route of Administration", "Size", "Size Unit", "Package Type", "Package Size", "Legal Status", "Product Control", "Distribution Site", "Shelf Life", "Storage Conditions", "Manufacturers", "Marketing Company", "Country of marketing company", "Agents", "ATC Code 1", "ATC Code 2", "Description Code", "Authorization Status", "Marketing Status", "Price", "Comments and Suggestions"];
+    const out: Record<string, string> = {};
+    for (let k = 0; k < F.length - 1; k++) {
+      const a = seg.indexOf(F[k] + " "); if (a < 0) continue;
+      let b = seg.length; for (let m = k + 1; m < F.length; m++) { const x = seg.indexOf(" " + F[m] + " ", a + F[k].length); if (x > 0) { b = x; break; } }
+      out[F[k]] = seg.slice(a + F[k].length, b).trim().slice(0, 200);
+    }
+    return { legal: out["Legal Status"] || "", route: out["Route of Administration"] || "", unit: out["Strength Unit"] || "", storage: out["Storage Conditions"] || "",
+      pack: [out["Package Size"], out["Package Type"]].filter(Boolean).join(" "), status: out["Authorization Status"] || "", marketed: out["Marketing Status"] || "",
+      atc: out["ATC Code 1"] || "", maker: (out["Manufacturers"] || "").replace(/^Name:\s*/, "").split("|")[0].trim().slice(0, 80) };
+  } catch { return {}; }
+}
+async function sfdaGet(url: string) {
+  const r = await fetch(url, { headers: { "user-agent": UA, "accept-language": "en" }, signal: AbortSignal.timeout(15000) });
+  const t = await r.text();
+  return { ok: r.ok && t.length >= 2000, text: t, status: r.status };
+}
+async function sfda(q: string, by: string) {
+  const key = `sfda:v1:${by}:${q.toLowerCase()}:${new Date().toISOString().slice(0, 7)}`;
+  const last = `sfda:last:${by}:${q.toLowerCase()}`;
+  const { data: cached } = await sb.rpc("tiryaq_cache_get", { p_k: key });
+  if (cached) return { ...cached, cached: true };
+  const param = by === "sci" ? "ScientificName" : "TradeName";
+  const url = `https://www.sfda.gov.sa/en/drugs-list?${param}=${encodeURIComponent(q)}`;
+  const g = await sfdaGet(url).catch(() => ({ ok: false, text: "", status: 0 }));
+  if (!g.ok) {
+    const { data: old } = await sb.rpc("tiryaq_cache_get", { p_k: last });
+    if (old) return { ...old, cached: true, stale: true };
+    throw new Error("sfda_blocked " + g.status);
+  }
+  const h = g.text;
+  const rows = [...h.matchAll(/<tr class="(?:odd|even)"([\s\S]*?)<\/tr>/g)].map((m) => m[1]).slice(0, 20);
+  const items = rows.map((row) => {
+    const td = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => strip(m[1]));
+    const href = (row.match(/href="([^"]*details_data[^"]*)"/) || [])[1]?.replace(/&amp;/g, "&") || "";
+    return { sci: td[0] || "", trade: td[1] || "", strength: td[2] || "", form: td[3] || "", price: td[4] || "", href };
+  }).filter((x) => x.trade);
+  // details (legal status, storage…) for the first few, three at a time to stay gentle with the registry
+  for (let i = 0; i < Math.min(6, items.length); i += 3) {
+    const det = await Promise.all(items.slice(i, i + 3).map((x) => x.href ? sfdaDetail(x.href) : Promise.resolve({})));
+    det.forEach((d, k) => Object.assign(items[i + k], d));
+  }
+  const res = { ok: true, source: url, items };
+  await sb.rpc("tiryaq_cache_put", { p_k: key, p_v: res });
+  await sb.rpc("tiryaq_cache_put", { p_k: last, p_v: res });
+  return res;
+}
+
 async function interact(items: any[]) {
   const clean = items.slice(0, 30).map((x) => ({
     id: String(x.id).slice(0, 40), kind: String(x.kind).slice(0, 20),
@@ -308,11 +395,10 @@ Deno.serve(async (req) => {
   const ready = !!(Deno.env.get("GEMINI_API_KEY") || Deno.env.get("OPENAI_API_KEY") || Deno.env.get("ANTHROPIC_API_KEY"));
   if (req.method === "GET") return J(req, { ready, v: PROMPT_VERSION });
   if (req.method !== "POST") return J(req, { error: "method" }, 405);
-  if (!ready) return J(req, { error: "not_ready" }, 503);
-
   let body: any;
   try { body = await req.json(); } catch { return J(req, { error: "bad_json" }, 400); }
   const op = String(body?.op || "");
+  if (!ready && op !== "sfda") return J(req, { error: "not_ready" }, 503);
   const ip = (req.headers.get("cf-connecting-ip") || req.headers.get("x-forwarded-for") || "?").split(",")[0].trim();
 
   try {
@@ -323,12 +409,23 @@ Deno.serve(async (req) => {
       const r = await explain(id, ip);
       return J(req, r, (r as any).error === "rate" ? 429 : 200);
     }
+    // public registry lookup, cached per month: not counted against the AI rate limit
+    if (op === "sfda") {
+      const q = String(body.q || "").trim().replace(/[^\w\s.,\-/]/g, "").slice(0, 60);
+      if (q.length < 3) return J(req, { error: "bad_input" }, 400);
+      return J(req, await sfda(q, body.by === "sci" ? "sci" : "trade"));
+    }
     const { data: rl } = await sb.rpc("tiryaq_hit", { p_ip: ip, p_op: op });
     if (rl && rl.ok === false) return J(req, { error: "rate", why: rl.why }, 429);
     if (op === "ask") {
       const id = String(body.set_id || ""), q = String(body.q || "").trim().slice(0, 300);
       if (!UUID.test(id) || q.length < 3) return J(req, { error: "bad_input" }, 400);
       return J(req, await ask(id, q));
+    }
+    if (op === "personal") {
+      const id = String(body.set_id || "");
+      if (!UUID.test(id)) return J(req, { error: "bad_id" }, 400);
+      return J(req, await personal(id, body.profile || {}));
     }
     if (op === "interact") {
       if (!Array.isArray(body.items) || !body.items.length) return J(req, { error: "bad_input" }, 400);
@@ -345,6 +442,7 @@ Deno.serve(async (req) => {
     const m = String(e);
     console.error("tiryaq", op, m.slice(0, 600));
     if (m.includes("label_not_found")) return J(req, { error: "label_not_found" }, 404);
+    if (m.includes("sfda_blocked")) return J(req, { error: "sfda_unavailable" }, 502);
     return J(req, { error: "ai_failed" }, 502);
   }
 });

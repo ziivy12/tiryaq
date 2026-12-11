@@ -117,5 +117,15 @@ window.TQ_DATA = (() => {
   const FORM_ROUTE = { tablet: "ORAL", capsule: "ORAL", syrup: "ORAL", suspension: "ORAL", drops: "", cream: "TOPICAL", ointment: "TOPICAL", gel: "TOPICAL",
     spray: "", inhaler: "RESPIRATORY (INHALATION)", injection: "INJECTION", suppository: "RECTAL" };
 
-  return { AR, CLASS_TERMS, SECTIONS, SECTION_ORDER, IX_SECTIONS, ROUTE_AR, FORM_ROUTE };
+  // Arabic brand names → Latin trade names as registered in the Gulf (for the Saudi registry search)
+  const AR_BRAND = { "بنادول": "panadol", "بانادول": "panadol", "بنادول اكسترا": "panadol", "أدول": "adol", "فيفادول": "fevadol", "تايلينول": "tylenol",
+    "بروفين": "brufen", "بروفن": "brufen", "نوروفين": "nurofen", "أدفيل": "advil", "فولتارين": "voltaren", "كتافلام": "cataflam", "موبيك": "mobic",
+    "أوجمنتين": "augmentin", "اوجمنتين": "augmentin", "أموكسيل": "amoxil", "زيثروماكس": "zithromax", "كلاسيد": "klacid", "سيبروباي": "ciprobay", "فلاجيل": "flagyl",
+    "كلاريتين": "claritine", "زيرتك": "zyrtec", "تلفاست": "telfast", "أريوس": "aerius", "نيكسيوم": "nexium", "لوسك": "losec", "كونترولوك": "controloc",
+    "إيموديوم": "imodium", "جلوكوفاج": "glucophage", "أماريل": "amaryl", "جانوفيا": "januvia", "جارديانس": "jardiance", "فورسيجا": "forxiga", "أوزمبيك": "ozempic",
+    "ليبيتور": "lipitor", "كريستور": "crestor", "كونكور": "concor", "نورفاسك": "norvasc", "كوزار": "cozaar", "ديوفان": "diovan", "لازكس": "lasix",
+    "بلافيكس": "plavix", "إليكويس": "eliquis", "زاريلتو": "xarelto", "يوثيروكس": "euthyrox", "فنتولين": "ventolin", "فينتولين": "ventolin", "سنجولير": "singulair",
+    "سيبرالكس": "cipralex", "زولوفت": "lustral", "بروزاك": "prozac", "زاناكس": "xanax", "ليريكا": "lyrica", "ترامال": "tramal", "زيلوريك": "zyloric",
+    "فياجرا": "viagra", "سياليس": "cialis", "ديباكين": "depakine", "تيجريتول": "tegretol", "كيبرا": "keppra", "أوتريفين": "otrivin" };
+  return { AR, AR_BRAND, CLASS_TERMS, SECTIONS, SECTION_ORDER, IX_SECTIONS, ROUTE_AR, FORM_ROUTE };
 })();

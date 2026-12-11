@@ -103,13 +103,29 @@ async function rxResolveCui(rxcui) {
   const bn = p.tty === "BN" ? p.name : "";
   return { rxcui: p.rxcui, name: p.name, tty: p.tty, brand: bn, ings };
 }
+// strict name match: approximate search can return a *different* drug (e.g. Fevadol -> Frenadol)
+const nName = (x) => String(x || "").toLowerCase().replace(/\s+and\s+/g, " / ").replace(/[^a-z0-9 /]/g, " ").replace(/\s+/g, " ").trim();
+function lev(a, b) { const d = Array.from({ length: a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[a.length][b.length]; }
+function closeName(name, q) {
+  const a = nName(name), b = nName(q); if (!a || !b) return false;
+  if (a === b || a.startsWith(b + " ") || b.startsWith(a + " ")) return true;
+  return b.length >= 8 && lev(a, b) <= 1;
+}
 async function rxResolve(term) {
   const t = String(term).replace(/\s+and\s+/gi, " / ");
-  const j = await getJSON(`${RX}/approximateTerm.json?term=${encodeURIComponent(t)}&maxEntries=6&option=1`);
+  const j = await getJSON(`${RX}/approximateTerm.json?term=${encodeURIComponent(t)}&maxEntries=8&option=1`);
   const c = j?.approximateGroup?.candidate || [];
-  if (!c.length) return null;
-  const top = c[0].rxcui;
-  return rxResolveCui(top);
+  const tried = new Set();
+  for (const x of c) {
+    if (tried.has(x.rxcui)) continue;
+    let name = x.name;
+    if (!name) { const same = c.find((y) => y.rxcui === x.rxcui && y.name); name = same?.name || (await rxProps(x.rxcui))?.name; }
+    tried.add(x.rxcui);
+    if (closeName(name, t)) return rxResolveCui(x.rxcui);
+    if (tried.size >= 4) break;
+  }
+  return null;
 }
 
 /* ---------- FDA labels ---------- */
@@ -180,7 +196,7 @@ function classAr(epcs) {
 }
 
 /* ---------- router ---------- */
-const routes = { "": home, drug: drugPage, cabinet: cabinetPage, about: aboutPage };
+const routes = { "": home, drug: drugPage, cabinet: cabinetPage, about: aboutPage, profile: profilePage };
 function parseHash() {
   const h = location.hash.replace(/^#\/?/, "");
   const [path, qs] = h.split("?");
@@ -194,7 +210,8 @@ function go() {
   $$(".nav a").forEach((a) => a.classList.toggle("on", a.dataset.r === (r.name || "home")));
   (routes[r.name] || home)(r, RUN);
   window.scrollTo({ top: 0 });
-  updateCabCount();
+  updateCabCount(); updateProfDot();
+  requestAnimationFrame(reveal);
 }
 addEventListener("hashchange", go);
 addEventListener("scroll", () => $("#top").classList.toggle("sc", scrollY > 4), { passive: true });
@@ -248,7 +265,20 @@ async function openTerm(term, display, rxcui) {
   if (rxcui) return (location.hash = `#/drug/${rxcui}?n=${encodeURIComponent(display || "")}`);
   const busy = toastBusy("جارٍ البحث…");
   try {
-    const r = await rxResolve(t);
+    let r = await rxResolve(t);
+    if (!r && /^[a-z]/i.test(t)) {
+      // Gulf trade name unknown to RxNorm: the Saudi registry gives its scientific name
+      const q = t.toLowerCase().split(/\s+/)[0];
+      const sf = await ai("sfda", { q, by: "trade" }, 30000).catch(() => null);
+      const its = sf?.items || [];
+      let cand = its.filter((it) => it.trade.toLowerCase().split(/[\s\-]+/)[0] === q);
+      if (!cand.length) cand = its.filter((it) => it.trade.toLowerCase().startsWith(q));
+      // the plain product (fewest ingredients) of that brand, not "Sinus"/"Cold" combinations
+      cand.sort((a, b) => a.sci.split(",").length - b.sci.split(",").length || a.trade.length - b.trade.length);
+      const US = Object.fromEntries(Object.entries(INN).map(([us, inn]) => [inn, us]));
+      const sci = cand[0]?.sci;
+      if (sci) r = await rxResolve(sci.split(",").map((x) => { const w = x.trim().toLowerCase().split(" ")[0]; return US[w] || w; }).join(" / "));
+    }
     if (!r) return notFound(display);
     location.hash = `#/drug/${r.rxcui}?n=${encodeURIComponent(display || "")}`;
   } catch { toast("تعذر الاتصال بقاعدة الأدوية، حاول مرة أخرى."); }
@@ -259,37 +289,299 @@ function notFound(q) {
   toast(`لم نجد دواءً باسم «${q}». جرّب الاسم العلمي أو الاسم بالإنجليزية كما هو على العلبة.`);
 }
 
+
+/* ---------- visual helpers ---------- */
+let RVO = null;
+function reveal() {
+  const els = $$(".rv:not(.in)");
+  if (!("IntersectionObserver" in window)) return els.forEach((e) => e.classList.add("in"));
+  RVO ??= new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); RVO.unobserve(e.target); } }), { rootMargin: "0px 0px -40px 0px" });
+  els.forEach((e) => RVO.observe(e));
+}
+function countUp(el, to, ms = 1400) {
+  if (!el) return;
+  const t0 = performance.now(), fmt = (n) => Math.round(n).toLocaleString("en-US");
+  const f = (t) => { const k = Math.min(1, (t - t0) / ms); el.textContent = (el.dataset.pre || "") + fmt(to * (1 - Math.pow(1 - k, 3))) + (el.dataset.suf || ""); if (k < 1) requestAnimationFrame(f); };
+  requestAnimationFrame(f);
+}
+// colour pair for a drug, stable per name (pill illustration)
+const PAL = [["#0d4f43", "#ffffff"], ["#e07b39", "#fff4e6"], ["#2e6fd8", "#eef4ff"], ["#b42318", "#fff1f0"], ["#7a5af8", "#f4f0ff"], ["#0f7a4a", "#effaf3"], ["#c4320a", "#fde68a"], ["#155eef", "#ffffff"]];
+const palOf = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return PAL[h % PAL.length]; };
+const capHTML = (name, extra = "", cls = "") => { const [a, b] = palOf(name); return `<span class="cap ${cls}" style="--c1:${a};--c2:${b};${extra}"></span>`; };
+
+/* ---------- health profile ---------- */
+const CONDS = [
+  ["liver", "أمراض الكبد", "liver disease"], ["kidney", "أمراض الكلى", "kidney disease"],
+  ["bp", "ضغط الدم المرتفع", "high blood pressure"], ["heart", "أمراض القلب", "heart disease"],
+  ["diabetes", "السكري", "diabetes"], ["asthma", "الربو", "asthma"],
+  ["ulcer", "قرحة أو نزيف المعدة", "stomach ulcer or stomach bleeding problems"], ["bleeding", "اضطراب تخثر الدم", "bleeding disorder"],
+  ["thyroid", "أمراض الغدة الدرقية", "thyroid disease"], ["epilepsy", "الصرع أو التشنجات", "seizures or epilepsy"],
+  ["glaucoma", "الزرق (المياه الزرقاء)", "glaucoma"], ["prostate", "تضخم البروستاتا", "enlarged prostate or trouble urinating"],
+  ["depression", "الاكتئاب أو القلق", "depression or anxiety"], ["g6pd", "نقص إنزيم G6PD (أنيميا الفول)", "G6PD deficiency"],
+];
+const getProf = () => store.get("profile", null);
+const profHash = (p) => { const s = JSON.stringify(p); let h = 0; for (const c of s) h = (h * 33 + c.charCodeAt(0)) >>> 0; return h.toString(36); };
+function updateProfDot() { const d = $("#profDot"); if (d) d.hidden = !!getProf(); }
+function profSummary(p) {
+  const out = [];
+  if (p.age) out.push(`${p.age} سنة`);
+  if (p.sex) out.push(p.sex === "f" ? "أنثى" : "ذكر");
+  if (p.pregnant) out.push("حامل");
+  if (p.breastfeeding) out.push("مرضعة");
+  for (const k of p.conds || []) { const c = CONDS.find((x) => x[0] === k); if (c) out.push(c[1]); }
+  if (p.allergies) out.push("حساسية: " + p.allergies);
+  return out;
+}
+function profilePage() {
+  const p = getProf() || { age: 30, sex: "", pregnant: false, breastfeeding: false, conds: [], allergies: "" };
+  const back = sessionStorage.getItem("tq_back") || "";
+  app.innerHTML = `<section class="wrap page fade" style="max-width:760px">
+    <div class="you" style="margin-top:0">
+      <h3><span class="hi">${ic("user")}</span>ملفي الصحي</h3>
+      <p style="color:var(--mute);margin:6px 0 0;font-size:14.5px">نستخدمه لنعرض لك من النشرة الرسمية الجرعة المكتوبة لفئتك العمرية، والتحذيرات التي تخص حالتك. يُحفظ في جهازك فقط، ولا يُرسل إلا مع طلب الدواء الذي تفتحه.</p>
+      <div class="fld"><div class="lb">العمر</div>
+        <div class="agebox"><input type="range" id="pAge" min="0" max="100" value="${p.age || 30}"><output id="pAgeO">${p.age || 30} سنة</output></div></div>
+      <div class="fld"><div class="lb">الجنس</div>
+        <div class="seg" id="pSex"><button data-v="m" class="${p.sex === "m" ? "on" : ""}">ذكر</button><button data-v="f" class="${p.sex === "f" ? "on" : ""}">أنثى</button></div></div>
+      <div class="fld" id="pPregF" ${p.sex === "f" ? "" : "hidden"}><div class="lb">الحمل والرضاعة</div>
+        <div class="conds" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+          <button data-t="pregnant" class="${p.pregnant ? "on" : ""}"><span class="ck"></span>حامل</button>
+          <button data-t="breastfeeding" class="${p.breastfeeding ? "on" : ""}"><span class="ck"></span>مرضعة</button></div></div>
+      <div class="fld"><div class="lb">الأمراض المزمنة (اختر ما ينطبق)</div>
+        <div class="conds" id="pConds">${CONDS.map(([k, ar]) => `<button data-k="${k}" class="${(p.conds || []).includes(k) ? "on" : ""}"><span class="ck"></span>${ar}</button>`).join("")}</div></div>
+      <div class="fld"><label for="pAll">حساسية من أدوية (اختياري)</label><input class="tin" id="pAll" maxlength="80" placeholder="مثلاً: البنسلين" value="${esc(p.allergies || "")}"></div>
+      <div style="display:flex;gap:8px;margin-top:20px;flex-wrap:wrap">
+        <button class="btn pri" id="pSave" style="flex:1">${ic("check")} حفظ الملف</button>
+        ${getProf() ? `<button class="btn sec" id="pDel">حذف الملف</button>` : ""}
+      </div>
+      <p style="font-size:13px;color:var(--mute);margin:12px 0 0">لا نحسب جرعات حسب الوزن، ولا نغيّر جرعة وصفها طبيبك. نعرض فقط ما تقوله النشرة الرسمية لفئتك، مع النص الأصلي.</p>
+    </div></section>`;
+  const st = { ...p, conds: [...(p.conds || [])] };
+  $("#pAge").oninput = (e) => { st.age = +e.target.value; $("#pAgeO").textContent = st.age + " سنة"; };
+  $$("#pSex button").forEach((b) => b.onclick = () => {
+    st.sex = b.dataset.v; $$("#pSex button").forEach((x) => x.classList.toggle("on", x === b));
+    $("#pPregF").hidden = st.sex !== "f";
+    if (st.sex !== "f") { st.pregnant = false; st.breastfeeding = false; }
+  });
+  $$("#pPregF button").forEach((b) => b.onclick = () => { st[b.dataset.t] = !st[b.dataset.t]; b.classList.toggle("on", st[b.dataset.t]); });
+  $$("#pConds button").forEach((b) => b.onclick = () => { const k = b.dataset.k; st.conds = st.conds.includes(k) ? st.conds.filter((x) => x !== k) : [...st.conds, k]; b.classList.toggle("on"); });
+  $("#pSave").onclick = () => {
+    st.allergies = $("#pAll").value.trim();
+    if (st.sex !== "f") { st.pregnant = false; st.breastfeeding = false; }
+    store.set("profile", st); toast("تم حفظ ملفك الصحي");
+    sessionStorage.removeItem("tq_back"); location.hash = back || "#/";
+  };
+  const del = $("#pDel"); if (del) del.onclick = () => { localStorage.removeItem("tq_profile"); toast("تم حذف الملف"); go(); };
+}
+function goProfile() { sessionStorage.setItem("tq_back", location.hash); location.hash = "#/profile"; }
+
+async function loadYou(ctx) {
+  const z = $("#you"); if (!z) return;
+  const p = getProf();
+  if (!p) {
+    z.innerHTML = `<div class="you empty rv"><span class="hi" style="width:48px;height:48px;border-radius:14px;display:grid;place-items:center;background:linear-gradient(135deg,#f5b14c,#e07b39);color:#fff;flex:none">${ic("user")}</span>
+      <div style="flex:1"><h3 style="font-size:17px">اعرف ما يخصك أنت من هذا الدواء</h3><p style="margin:2px 0 0;color:var(--mute);font-size:14.5px">أدخل عمرك وأمراضك المزمنة مرة واحدة، ونعرض لك الجرعة المكتوبة لفئتك والتحذيرات التي تخص حالتك.</p></div>
+      <button class="btn pri" id="youGo">${ic("user")} أنشئ ملفي الصحي</button></div>`;
+    $("#youGo").onclick = goProfile; reveal(); return;
+  }
+  if (!(await aiReady())) { z.innerHTML = ""; return; }
+  const meds = store.get("cab", []).filter((m) => m.setId !== ctx.L.set_id).map((m) => m.en || m.name);
+  const prof = { age: p.age, sex: p.sex, pregnant: p.pregnant, breastfeeding: p.breastfeeding,
+    conditions: (p.conds || []).map((k) => CONDS.find((c) => c[0] === k)?.[2]).filter(Boolean), meds, allergies: p.allergies };
+  const key = "you:" + ctx.L.set_id + ":" + profHash(prof);
+  const chips = profSummary(p).map((x) => `<span>${esc(x)}</span>`).join("");
+  const head = `<h3><span class="hi">${ic("user")}</span>ما يخصك أنت<button class="btn ghost sm" id="youEd" style="margin-inline-start:auto">تعديل ملفي</button></h3><div class="pchips">${chips}</div>`;
+  z.innerHTML = `<div class="you">${head}<div class="loading-ai" style="margin-top:10px;border:0;padding:8px 0;background:transparent"><span class="spin"></span>نطابق ملفك الصحي مع النشرة الرسمية…</div></div>`;
+  $("#youEd").onclick = goProfile;
+  let r = store.get("youc", {})[key];
+  if (!r) {
+    try {
+      r = await ai("personal", { set_id: ctx.L.set_id, profile: prof }, 120000);
+      const c = store.get("youc", {}); c[key] = r; const ks = Object.keys(c); if (ks.length > 30) delete c[ks[0]]; store.set("youc", c);
+    } catch (e) {
+      if (ctx.run === RUN && $("#you")) { z.innerHTML = `<div class="you">${head}<p style="color:var(--mute)">${e.code === "rate" ? "وصلت إلى الحد المسموح حالياً، حاول بعد قليل." : "تعذر تجهيز هذا القسم الآن."}</p></div>`; $("#youEd").onclick = goProfile; }
+      return;
+    }
+  }
+  if (ctx.run !== RUN || !$("#you")) return;
+  ctx.you = r;
+  const dose = (r.dose || []).filter((b) => okTxt(b.t));
+  const al = (r.alerts || []).filter((b) => okTxt(b.t));
+  const LV = { stop: "لا تستخدمه", ask: "استشر أولاً", info: "للعلم" };
+  const order = { stop: 0, ask: 1, info: 2 };
+  al.sort((a, b) => order[a.level] - order[b.level]);
+  z.innerHTML = `<div class="you fade">${head}
+    ${dose.length ? `<div class="sub">الجرعة المكتوبة لفئتك في النشرة</div>${bulletsHTML(dose)}` : ""}
+    <div class="sub">تنبيهات تخص حالتك</div>
+    ${al.length ? al.map((a) => { const i = ++QI; return `<div class="al ${a.level}"><span class="lv">${LV[a.level]}</span><div>${a.about ? `<span class="ab">${esc(a.about)}</span>` : ""}${esc(a.t)}${citeBtn(a, i)}${quoteBox(a, i)}</div></div>`; }).join("")
+      : `<p style="color:var(--mute);margin:6px 0 0;font-size:14.5px">لم تذكر النشرة شيئاً عن حالاتك المسجلة. هذا لا يعني أن الدواء مناسب لك بالتأكيد، فأخبر الصيدلي بأمراضك وأدويتك.</p>`}
+    ${okTxt(r.note_ar) ? `<p style="margin:12px 0 0;font-size:14.5px;color:#7a4b12">${esc(r.note_ar)}</p>` : ""}
+  </div>`;
+  $("#youEd").onclick = goProfile; bindCites(z);
+  renderClock(ctx);
+}
+
+/* ---------- dose clock ---------- */
+function parseSchedule(texts) {
+  let every = 0, range = "", maxU = 0, unitW = "", per = 0;
+  for (const t of texts) {
+    const m = t.match(/كل\s*(\d+)\s*(?:(?:إلى|الى|-|–|أو|او|حتى)\s*(\d+)\s*)?ساع/);
+    if (m && !every) { every = +(m[2] || m[1]); range = m[2] ? `${m[1]} إلى ${m[2]}` : m[1]; }
+    const x = t.match(/(?:أكثر من|تتجاوز|يتجاوز|تزيد عن)\s*(\d+)\s*(أقراص|قرص|كبسولات|كبسولة|جرعات|جرعة)/);
+    if (x && !maxU) { maxU = +x[1]; unitW = x[2]; }
+    if (!per) { if (/قرصين|قرصان|كبسولتين|كبسولتان/.test(t)) per = 2; else if (/(?:^|\s)(?:قرص|كبسولة) واحد/.test(t)) per = 1; }
+  }
+  if (!every || every > 24) return null;
+  let times = Math.floor(24 / every);
+  if (maxU) { const isDose = /جرع/.test(unitW); const cap = isDose ? maxU : Math.floor(maxU / (per || 1)); if (cap > 0) times = Math.min(times, cap); }
+  return { every, range, times, maxU, unitW };
+}
+function renderClock(ctx) {
+  const z = $("#clockZone"); if (!z) return;
+  const texts = [...(ctx.you?.dose || []), ...(ctx.explain?.groups?.how || [])].map((b) => b.t);
+  const sc = parseSchedule(texts);
+  if (!sc) { z.innerHTML = ""; return; }
+  const now = new Date(); const def = `${String(now.getHours()).padStart(2, "0")}:00`;
+  z.innerHTML = `<div class="clockc rv">
+    <svg viewBox="0 0 220 220" id="clkSvg" aria-hidden="true"></svg>
+    <div><h3>${ic("clock")} منظّم الجرعات</h3>
+      <p class="d">النشرة تذكر: جرعة كل ${esc(sc.range)} ساعات${sc.maxU ? `، وبحد أقصى ${sc.maxU} ${esc(sc.unitW)} خلال 24 ساعة` : ""}. اختر وقت أول جرعة ونرتّب لك اليوم.</p>
+      <label>وقت أول جرعة <input type="time" id="clkT" value="${def}"></label>
+      <div class="slots" id="clkS"></div>
+      <button class="btn sec sm" id="clkIcs">${ic("calendar")} أضف التذكيرات إلى التقويم</button>
+      <p style="font-size:12.5px;color:var(--mute);margin:10px 0 0">جدول تنظيمي فقط حسب النشرة. إذا وصف لك الطبيب جرعة مختلفة فاتبع وصفته.</p></div></div>`;
+  const draw = () => {
+    const [h, m] = ($("#clkT").value || def).split(":").map(Number);
+    const slots = []; for (let i = 0; i < sc.times; i++) slots.push((h * 60 + m + i * sc.every * 60) % 1440);
+    const fmt = (t) => { const H = Math.floor(t / 60), M = t % 60; const ap = H < 12 ? "ص" : "م"; return `${H % 12 || 12}:${String(M).padStart(2, "0")} ${ap}`; };
+    $("#clkS").innerHTML = slots.map((t, i) => `<span>${i + 1}. ${fmt(t)}</span>`).join("");
+    const pt = (t, r) => { const a = (t / 1440) * 2 * Math.PI - Math.PI / 2; return [110 + r * Math.cos(a), 110 + r * Math.sin(a)]; };
+    let g = `<circle cx="110" cy="110" r="96" fill="#f1f7f5" stroke="#d3e7e1" stroke-width="2"/>`;
+    for (let i = 0; i < 24; i++) { const [x1, y1] = pt(i * 60, 88), [x2, y2] = pt(i * 60, i % 6 ? 92 : 84); g += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#9fb5ae" stroke-width="${i % 6 ? 1 : 2}"/>`; }
+    [["12 ص", 0], ["6 ص", 360], ["12 م", 720], ["6 م", 1080]].forEach(([l, t]) => { const [x, y] = pt(t, 70); g += `<text x="${x}" y="${y + 4}" text-anchor="middle" font-size="11" fill="#64746f" font-family="IBM Plex Sans Arabic">${l}</text>`; });
+    const nowT = new Date().getHours() * 60 + new Date().getMinutes(); const [nx, ny] = pt(nowT, 58);
+    g += `<line x1="110" y1="110" x2="${nx}" y2="${ny}" stroke="#0f1d1a" stroke-width="3" stroke-linecap="round"/><circle cx="110" cy="110" r="5" fill="#0f1d1a"/>`;
+    slots.forEach((t, i) => { const [x, y] = pt(t, 96); g += `<circle cx="${x}" cy="${y}" r="13" fill="#0d4f43" stroke="#fff" stroke-width="3"><animate attributeName="r" values="11;14;11" dur="2.4s" begin="${i * 0.3}s" repeatCount="indefinite"/></circle><text x="${x}" y="${y + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#fff" font-family="IBM Plex Sans">${i + 1}</text>`; });
+    $("#clkSvg").innerHTML = g;
+    return slots;
+  };
+  let slots = draw();
+  $("#clkT").oninput = () => { slots = draw(); };
+  $("#clkIcs").onclick = () => {
+    const d0 = new Date(); const [h, m] = ($("#clkT").value || def).split(":").map(Number); d0.setHours(h, m, 0, 0);
+    const pad = (n) => String(n).padStart(2, "0");
+    const stamp = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
+    const nm = String(ctx.nameAr || ctx.display).replace(/[,;\n]/g, " ");
+    let ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Tiryaq//AR\r\n";
+    slots.forEach((t, i) => {
+      const d = new Date(d0.getTime() + i * sc.every * 3600e3);
+      ics += `BEGIN:VEVENT\r\nUID:tq-${Date.now()}-${i}@tiryaq\r\nDTSTAMP:${stamp(new Date())}\r\nDTSTART:${stamp(d)}\r\nDURATION:PT10M\r\nSUMMARY:جرعة ${nm} (${i + 1})\r\nRRULE:FREQ=DAILY;COUNT=7\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:موعد جرعة ${nm}\r\nTRIGGER:PT0M\r\nEND:VALARM\r\nEND:VEVENT\r\n`;
+    });
+    ics += "END:VCALENDAR\r\n";
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([ics], { type: "text/calendar" })); a.download = "tiryaq-doses.ics"; a.click();
+    toast("افتح الملف لإضافة التذكيرات لمدة 7 أيام");
+  };
+  reveal();
+}
+
+/* ---------- Saudi FDA registry ---------- */
+function arBrand(ar) { const k = normAr(ar).replace(/^ال/, ""); for (const [a, b] of Object.entries(D.AR_BRAND || {})) if (normAr(a) === k) return b; return ""; }
+const INN = { acetaminophen: "paracetamol", albuterol: "salbutamol", glyburide: "glibenclamide", epinephrine: "adrenaline", norepinephrine: "noradrenaline",
+  clavulanate: "clavulan", meperidine: "pethidine", cyclosporine: "ciclosporin", dicyclomine: "dicycloverine", levalbuterol: "levosalbutamol", isoproterenol: "isoprenaline" };
+const innOf = (n) => { const f = String(n).toLowerCase().split(/\s+/)[0]; return INN[f] || f; };
+async function sfdaFor(ings, brand) {
+  const want = ings.map((i) => innOf(i.name));
+  const calls = [ai("sfda", { q: want[0], by: "sci" }, 30000).catch(() => null)];
+  if (brand && /^[a-z][a-z0-9 \-]{2,}$/i.test(brand)) calls.unshift(ai("sfda", { q: brand.split(/\s+/)[0], by: "trade" }, 30000).catch(() => null));
+  const res = await Promise.all(calls);
+  const seen = new Set(), items = [];
+  for (const r of res) for (const it of r?.items || []) {
+    const parts = it.sci.toLowerCase().split(/\s*,\s*/).filter(Boolean);
+    const ok = parts.length === want.length && want.every((w) => parts.some((p) => p.includes(w)));
+    if (ok && !seen.has(it.href)) { seen.add(it.href); items.push(it); }
+  }
+  return { items, any: res.some((r) => r && r.ok) };
+}
+async function loadReg(ctx, ings, brand) {
+  const z = $("#regZone"); if (!z) return;
+  z.innerHTML = `<div class="reg"><h3><span class="flag">${ic("globe")}</span>مسجّل في المملكة العربية السعودية</h3><div class="loading-ai" style="border:0;padding:10px 0;background:transparent"><span class="spin"></span>نبحث في سجل هيئة الغذاء والدواء السعودية…</div></div>`;
+  const { items, any } = await sfdaFor(ings, brand);
+  if (ctx.run !== RUN || !$("#regZone")) return;
+  const fmtS = (it) => it.strength ? `${it.strength.replace(/,/g, " / ")} ${it.unit || ""}`.trim() : "";
+  const legal = (l) => /otc/i.test(l) ? `<span class="lg otc">بدون وصفة</span>` : /prescri/i.test(l) ? `<span class="lg rx">بوصفة طبية</span>` : "";
+  z.innerHTML = `<div class="reg rv">
+    <h3><span class="flag">${ic("globe")}</span>مسجّل في المملكة العربية السعودية</h3>
+    <p class="d">من السجل الرسمي للأدوية في الهيئة العامة للغذاء والدواء (SFDA): الأسماء التجارية المتداولة في الخليج بنفس المادة الفعالة، مع التركيز والسعر وطريقة الصرف.</p>
+    ${items.length ? `<div class="rgrid">${items.slice(0, 9).map((it) => `<div class="rcard">
+        <b>${esc(title(it.trade))}</b>
+        <span class="meta">${esc(fmtS(it))}${it.form ? " · " + esc(it.form) : ""}</span>
+        ${it.storage ? `<span class="meta">${esc(it.storage)}</span>` : ""}
+        <div class="row2"><span class="price">${it.price ? esc(it.price) + " ر.س" : ""}</span>${legal(it.legal || "")}</div>
+        ${it.href ? `<a href="https://www.sfda.gov.sa${esc(it.href)}" target="_blank" rel="noopener">تفاصيل السجل ↗</a>` : ""}</div>`).join("")}</div>`
+      : `<p style="color:var(--mute);margin:0">${any ? "لم نجد منتجاً مسجلاً بنفس المادة الفعالة في نتائج السجل السعودي." : "تعذر الوصول إلى سجل هيئة الغذاء والدواء السعودية الآن."}</p>`}
+    <div class="omn">${ic("shield")}<span>وزارة الصحة العُمانية لا تتيح حالياً سجلاً إلكترونياً عاماً للأدوية للبحث فيه، لذلك نعرض السجل السعودي كمرجع خليجي رسمي. للتأكد من تسجيل دوائك في عُمان اسأل الصيدلي.</span></div>
+  </div>`;
+  reveal();
+}
+
 /* ---------- HOME ---------- */
+const TICK = ["بنادول", "بروفين", "أوجمنتين", "جلوكوفاج", "كونكور", "نيكسيوم", "فولتارين", "زيرتك", "ليبيتور", "نورفاسك", "فنتولين", "تلفاست", "بلافيكس", "سيبرالكس", "كلاريتين", "أموكسيل"];
 function home() {
   const recent = store.get("recent", []).slice(0, 6);
-  app.innerHTML = `<section class="wrap hero fade">
-    <span class="eyebrow">${ic("shield")} مبني على النشرات الرسمية للأدوية</span>
-    <h1>اعرف دواءك <em>من مصدره الرسمي</em>، بلغة تفهمها.</h1>
-    <p class="lead">اكتب اسم الدواء أو صوّر علبته، ونشرح لك نشرته الرسمية بالعربية. كل معلومة مربوطة بنصها الأصلي ومتحقق منها، وتقدر تفحص تداخلات أدوية البيت.</p>
+  const p = getProf();
+  const caps = [
+    ["a", "--w:92px;--r:-28deg;--d:9s;top:30px;right:6%", ""], ["b", "--w:64px;--r:24deg;--d:11s;--dl:-3s;top:210px;right:2%", ""],
+    ["c", "--w:74px;--r:-60deg;--d:10s;--dl:-5s;top:60px;left:7%", "hide-m"], ["d", "--w:56px;--r:40deg;--d:12s;--dl:-2s;top:300px;left:3%", "hide-m"],
+  ];
+  const plus = (st) => `<svg class="plus" style="${st}" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16" stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none"/></svg>`;
+  app.innerHTML = `<section class="wrap hero">
+    <div class="fx" aria-hidden="true">
+      <span class="blob a"></span><span class="blob b"></span><span class="blob c"></span>
+      ${caps.map(([k, st, cls]) => capHTML(k, st, cls)).join("")}
+      <span class="tab" style="--w:44px;top:150px;right:16%;--dl:-4s"></span><span class="tab" style="--w:30px;top:20px;left:20%;--d:14s"></span>
+      ${plus("top:120px;left:14%;width:26px")}${plus("top:260px;right:24%;width:18px;animation-delay:-5s")}
+      <svg class="mol" viewBox="0 0 180 120"><line x1="20" y1="60" x2="70" y2="30"/><line x1="70" y1="30" x2="120" y2="60"/><line x1="120" y1="60" x2="160" y2="30"/><line x1="70" y1="30" x2="70" y2="4"/><line x1="120" y1="60" x2="120" y2="105"/><circle cx="20" cy="60" r="7"/><circle cx="70" cy="30" r="7"/><circle cx="120" cy="60" r="7"/><circle cx="160" cy="30" r="7"/><circle cx="120" cy="105" r="6"/></svg>
+    </div>
+    <span class="eyebrow fade">${ic("shield")} مبني على النشرات الرسمية للأدوية</span>
+    <h1 class="fade">اعرف دواءك <em>من مصدره الرسمي</em>، بلغة تفهمها.</h1>
+    <p class="lead fade">اكتب اسم الدواء أو صوّر علبته، ونشرح لك نشرته الرسمية بالعربية، مع ما يخصك أنت حسب عمرك وحالتك الصحية. كل معلومة مربوطة بنصها الأصلي.</p>
     ${searchHTML()}
     <div class="chips">
       ${recent.length ? `<span class="lbl">بحثت مؤخراً:</span>` + recent.map((r) => `<button class="chip" data-rx="${esc(r.rxcui)}" data-n="${esc(r.n)}">${esc(r.n)}</button>`).join("")
-        : `<span class="lbl">جرّب:</span>` + ["بنادول", "بروفين", "أوجمنتين", "جلوكوفاج", "كونكور", "نيكسيوم"].map((n) => `<button class="chip" data-t="${n}">${n}</button>`).join("")}
+        : `<span class="lbl">جرّب:</span>` + ["بنادول", "بروفين", "أوجمنتين", "جلوكوفاج"].map((n) => `<button class="chip" data-t="${n}">${n}</button>`).join("")}
+    </div>
+    <div class="stats">
+      <div class="stat"><b id="stLab" data-suf="+">0</b><span>نشرة رسمية في قاعدة FDA</span></div>
+      <div class="stat"><b id="stSrc">0</b><span>جهات رقابية حكومية</span></div>
+      <div class="stat"><b id="stVer" data-suf="%">0</b><span>من الجمل مطابقة للنشرة</span></div>
     </div>
   </section>
+  <div class="ticker" aria-label="أدوية شائعة"><div class="row">${[...TICK, ...TICK].map((n) => { const [a, b] = palOf(n); return `<button data-t="${n}"><i style="--c1:${a};--c2:${b}"></i>${n}</button>`; }).join("")}</div></div>
   <section class="wrap">
-    <div class="pillars">
-      <div class="pillar"><div class="pi">${ic("doc")}</div><h3>من النشرة الرسمية</h3><p>المعلومات مأخوذة من النشرات المعتمدة لدى إدارة الغذاء والدواء الأمريكية (FDA)، لا من مواقع أو منتديات.</p></div>
-      <div class="pillar"><div class="pi">${ic("checkc")}</div><h3>كل جملة لها دليل</h3><p>بجانب كل معلومة زر «النشرة» يعرض النص الأصلي الذي أُخذت منه. الجملة التي لا نجد نصها في النشرة تُحذف تلقائياً.</p></div>
-      <div class="pillar"><div class="pi">${ic("box")}</div><h3>خزانة أدوية البيت</h3><p>أضف أدوية البيت، ونكشف لك المادة الفعالة المكررة والتداخلات المذكورة في النشرات الرسمية.</p></div>
+    ${p ? "" : `<div class="profcta rv"><div class="pi2">${ic("user")}</div><div><h3>ملفك الصحي يجعل الشرح لك أنت</h3><p>العمر، الحمل، والأمراض المزمنة مثل الكبد والكلى والضغط والسكري. مرة واحدة، ويُحفظ في جهازك فقط.</p></div><button class="btn pri" id="hpProf">أنشئ ملفي</button></div>`}
+    <div class="feat">
+      <div class="fcard rv" style="--g1:#14705f;--g2:#0d4f43"><div class="ft">${ic("doc")}</div><h3>من النشرة الرسمية</h3><p>المعلومة من النشرة المعتمدة لدى الجهة الرقابية، لا من منتديات أو مواقع عامة.</p></div>
+      <div class="fcard rv" style="--g1:#2e6fd8;--g2:#1e4fa8"><div class="ft">${ic("checkc")}</div><h3>كل جملة لها دليل</h3><p>زر «النشرة» بجانب كل معلومة يعرض النص الأصلي، والجملة التي لا دليل لها تُحذف تلقائياً.</p></div>
+      <div class="fcard rv" style="--g1:#f5b14c;--g2:#e07b39"><div class="ft">${ic("user")}</div><h3>ما يخصك أنت</h3><p>الجرعة المكتوبة لعمرك، وتنبيهات تخص أمراضك المزمنة وأدويتك الأخرى.</p></div>
+      <div class="fcard rv" style="--g1:#0f7a4a;--g2:#0a5c37"><div class="ft">${ic("globe")}</div><h3>مرجع خليجي</h3><p>الأسماء التجارية المسجلة في السعودية مع السعر وطريقة الصرف، من سجل هيئة الغذاء والدواء.</p></div>
     </div>
-    <div class="how">
-      <div><h2>كيف يعمل ترياق؟</h2><p>ثلاث خطوات، وكل خطوة لها مصدر معروف تقدر تتحقق منه.</p></div>
-      <div class="steps">
-        <div class="step"><b>1</b><span>نتعرف على المادة الفعالة من الاسم أو من صورة العلبة، عن طريق قاموس الأدوية RxNorm.</span></div>
-        <div class="step"><b>2</b><span>نجلب أحدث نشرة رسمية للمادة نفسها من قاعدة FDA، بتاريخها ورقمها.</span></div>
-        <div class="step"><b>3</b><span>نكتب الشرح بالعربية، ونطابق كل جملة حرفياً مع النشرة قبل أن نعرضها.</span></div>
+    <div class="srcbar rv"><span>FDA <em>إدارة الغذاء والدواء الأمريكية</em></span><span>SFDA <em>هيئة الغذاء والدواء السعودية</em></span><span>RxNorm <em>المكتبة الوطنية للطب</em></span><span>DailyMed <em>النشرات الكاملة</em></span></div>
+    <div class="how rv" style="margin-top:34px">
+      <div><h2>كيف يعمل ترياق؟</h2><p>أربع خطوات، وكل خطوة لها مصدر معروف تقدر تتحقق منه.</p></div>
+      <div class="steps" style="grid-template-columns:repeat(2,1fr)">
+        <div class="step"><b>1</b><span>نتعرف على المادة الفعالة من الاسم أو صورة العلبة.</span></div>
+        <div class="step"><b>2</b><span>نجلب أحدث نشرة رسمية للمادة نفسها، بتاريخها ورقمها.</span></div>
+        <div class="step"><b>3</b><span>نكتب الشرح بالعربية ونطابق كل جملة حرفياً مع النشرة.</span></div>
+        <div class="step"><b>4</b><span>نطابق النشرة مع ملفك الصحي وأدوية بيتك، ونبيّن ما يخصك.</span></div>
       </div>
     </div>
   </section>`;
   bindSearch();
-  $$(".chip[data-t]").forEach((b) => b.onclick = () => openTerm(b.dataset.t, b.dataset.t));
+  $$(".chip[data-t], .ticker button").forEach((b) => b.onclick = () => openTerm(b.dataset.t, b.dataset.t));
   $$(".chip[data-rx]").forEach((b) => b.onclick = () => (location.hash = `#/drug/${b.dataset.rx}?n=${encodeURIComponent(b.dataset.n)}`));
+  const hp = $("#hpProf"); if (hp) hp.onclick = goProfile;
+  countUp($("#stSrc"), 2, 900); countUp($("#stVer"), 100, 1600);
+  getJSON(`${FDA}?limit=1`, { ttl: 86400e3 }).then((j) => { const n = j?.meta?.results?.total; if (n) countUp($("#stLab"), n, 1800); }).catch(() => {});
 }
 
 /* ---------- DRUG PAGE ---------- */
@@ -363,9 +655,11 @@ function drugMissing(shown, res, why) {
   app.innerHTML = `<section class="wrap page fade">
     <div class="crumbs"><a href="#/">البحث</a> ${ic("chev")} <span>${nm}</span></div>
     <div class="alert blu">${ic("doc")}<div><h4>لا توجد نشرة FDA رسمية لهذا الدواء</h4>
-    <p>${ing ? `المادة الفعالة: <span class="ltr">${esc(ing)}</span>. ` : ""}هذا الدواء غالباً غير مسوّق في الولايات المتحدة، فلا توجد له نشرة في قاعدة FDA. ترياق لا يعرض معلومات دوائية من غير مصدر رسمي، فراجع النشرة الموجودة داخل العبوة أو اسأل الصيدلي.</p></div></div>
+    <p>${ing ? `المادة الفعالة: <span class="ltr">${esc(ing)}</span>. ` : ""}هذا الدواء غالباً غير مسوّق في الولايات المتحدة، فلا توجد له نشرة في قاعدة FDA. ترياق لا يكتب شرحاً من غير نشرة رسمية، فراجع النشرة الموجودة داخل العبوة أو اسأل الصيدلي. وتحت تجد تسجيله في السجل السعودي إن وُجد.</p></div></div>
+    <div id="regZone"></div>
     <div style="margin-top:22px">${searchHTML(false)}</div></section>`;
   bindSearch();
+  if (res?.ings?.length) loadReg({ run: RUN }, res.ings, /^[a-z]/i.test(shown) ? shown : "");
 }
 
 function renderDrug(ctx) {
@@ -388,6 +682,7 @@ function renderDrug(ctx) {
   app.innerHTML = `<section class="wrap page fade" id="drug">
     <div class="crumbs"><a href="#/">البحث</a> ${ic("chev")} <span>${esc(display)}</span></div>
     <div class="head">
+      <div class="art" aria-hidden="true">${capHTML(term)}<span class="tab"></span><span class="tab t2"></span></div>
       <div class="head-top"><div class="pill-ic">${ic("pill")}</div><div style="flex:1;min-width:0">
         <h1 id="dName">${esc(display)}</h1>
         <div class="en ltr" style="text-align:right">${esc(title(term))}${res.brand ? ` · ${esc(res.brand)}` : ""}</div>
@@ -413,11 +708,18 @@ function renderDrug(ctx) {
         <a href="${dailymed(L.set_id)}" target="_blank" rel="noopener">افتحها في DailyMed ↗</a></span></div>
       <span class="vchip" id="vchip" style="display:none"></span>
     </div>
+    <nav class="dtabs" id="dtabs">
+      <button data-go="you">${ic("user")} لك</button><button data-go="aiZone">${ic("doc")} الشرح</button>
+      <button data-go="regZone">${ic("globe")} في الخليج</button><button data-go="ask">${ic("chat")} اسأل</button><button data-go="raw">${ic("layers")} النشرة</button>
+    </nav>
     ${(rts.length > 1 || typeBtns || strBtns) ? `<div class="variants"><span>الشكل:</span>${variantBtns}${typeBtns}${strBtns}</div>` : ""}
     ${isOtc && st ? `<div class="alert blu" style="padding:12px 16px">${ic("pill")}<p>الجرعات في هذه النشرة لمنتج تركيزه <b class="ltr">${esc(st)} mg</b> في القرص أو الجرعة الواحدة. تأكد أن تركيز دوائك هو نفسه، وإذا كان مختلفاً اختر التركيز الصحيح من الأعلى.</p></div>` : ""}
     ${L.boxed_warning ? `<div class="alert red" id="boxed">${ic("alert")}<div><h4>تحذير مؤطّر من FDA (أعلى درجات التحذير)</h4><div id="boxedBody"><p class="ltr" style="text-align:left">${esc(txt(L.boxed_warning).slice(0, 700))}${txt(L.boxed_warning).length > 700 ? "…" : ""}</p></div></div></div>` : ""}
-    <div id="aiZone"><div class="loading-ai"><span class="spin"></span><div>نكتب الشرح العربي ونطابق كل جملة مع نص النشرة… <span style="color:var(--mute)">(أول مرة قد تستغرق حتى دقيقة، وبعدها يفتح فوراً)</span></div></div></div>
-    <div class="ask" id="ask">
+    <div id="you" data-anchor></div>
+    <div id="clockZone"></div>
+    <div id="aiZone" data-anchor><div class="loading-ai"><span class="spin"></span><div>نكتب الشرح العربي ونطابق كل جملة مع نص النشرة… <span style="color:var(--mute)">(أول مرة قد تستغرق حتى دقيقة، وبعدها يفتح فوراً)</span></div></div></div>
+    <div id="regZone" data-anchor></div>
+    <div class="ask" id="ask" data-anchor>
       <h3>${ic("chat")} اسأل عن هذا الدواء</h3>
       <p class="d">نجيبك من النشرة الرسمية فقط، ومع الإجابة النص الذي اعتمدنا عليه. إذا لم تذكر النشرة الجواب نقول لك ذلك بوضوح.</p>
       <form class="askrow" id="askF"><input id="askQ" maxlength="300" placeholder="مثلاً: هل آخذه قبل الأكل أو بعده؟"><button class="btn pri">اسأل</button></form>
@@ -425,7 +727,7 @@ function renderDrug(ctx) {
       <div id="askOut"></div>
     </div>
     <h2 class="h2">${ic("layers")} النص الأصلي للنشرة</h2><p>كما نشرته FDA، بدون أي تعديل. مفيد للصيدلي أو الطبيب، أو إذا حاب تتأكد بنفسك.</p>
-    <div class="raw" id="raw">${D.SECTION_ORDER.filter((k) => L[k]).map((k) => `<details class="rs" id="raw-${k}"><summary>${esc(secName(k))} <small>${k.replace(/_/g, " ")}</small></summary><div class="body">${esc(txt(L[k]))}</div></details>`).join("")}</div>
+    <div class="raw" id="raw" data-anchor>${D.SECTION_ORDER.filter((k) => L[k]).map((k) => `<details class="rs" id="raw-${k}"><summary>${esc(secName(k))} <small>${k.replace(/_/g, " ")}</small></summary><div class="body">${esc(txt(L[k]))}</div></details>`).join("")}</div>
     <div class="note">${ic("alert")}<div>هذه النشرة لمنتج مسجّل في الولايات المتحدة ويحتوي على المادة الفعالة نفسها. قد يختلف التركيز أو الشكل أو الاسم التجاري في عُمان، لذلك اتبع وصفة طبيبك ونشرة العبوة التي معك، واسأل الصيدلي عند أي شك.</div></div>
   </section>`;
 
@@ -453,8 +755,12 @@ function renderDrug(ctx) {
   const askF = $("#askF");
   askF.onsubmit = (e) => { e.preventDefault(); doAsk(L.set_id, $("#askQ").value.trim()); };
   $$("#ask .chip").forEach((c) => c.onclick = () => { $("#askQ").value = c.textContent; doAsk(L.set_id, c.textContent); });
-  // explain
+  // tabs
+  $$("#dtabs button").forEach((b) => b.onclick = () => { const t = $("#" + b.dataset.go); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); $$("#dtabs button").forEach((x) => x.classList.toggle("on", x === b)); });
+  // explain + personal + gulf registry
   loadExplain(ctx);
+  loadYou(ctx);
+  loadReg(ctx, res.ings, res.brand || (AR_RE.test(display) ? arBrand(display) : display));
 }
 
 function citeBtn(b, i) {
@@ -505,6 +811,7 @@ async function loadExplain(ctx) {
     const rest = has.filter(([g]) => g !== "uses" && g !== "how");
     zone.innerHTML = `<div class="fade">${top.map(card).join("")}<div class="cols">${rest.map(card).join("")}</div></div>`;
     bindCites(zone);
+    if (!$("#clockZone")?.innerHTML) renderClock(ctx);
   } catch (e) {
     if (run !== RUN) return;
     console.error("explain", e);
@@ -716,7 +1023,7 @@ function paintFinds(finds, cab) {
     ? `<div class="verdict ok fade"><div class="vi">${ic("checkc")}</div><div><h3>لم نجد تنبيهات بين ${cab.length} أدوية (${pairs} ${pairs === 1 ? "تركيبة" : "تركيبات"})</h3><p>لا توجد مادة مكررة، ولا تذكر النشرات الرسمية تداخلاً بينها. هذا لا يعني أن الجمع آمن بالتأكيد، فاسأل الصيدلي.</p></div></div>`
     : `<div class="verdict ${hi ? "high" : mo ? "mod" : "ok"} fade"><div class="vi">${ic(hi ? "alert" : "doc")}</div><div><h3>${hi ? `${hi} ${hi === 1 ? "تنبيه مهم" : "تنبيهات مهمة"}` : `${finds.length} ${finds.length === 1 ? "ملاحظة" : "ملاحظات"}`} في خزانتك</h3><p>راجعها مع الصيدلي أو الطبيب. لا توقف دواءً موصوفاً لك من نفسك.</p></div></div>`;
   const SEV = { high: "مهم", moderate: "متوسط", low: "بسيط", info: "للعلم" };
-  ix.innerHTML = v + finds.map((f) => {
+  ix.innerHTML = v + graphHTML(finds, cab) + finds.map((f) => {
     const evs = f.evidence.map((e) => `<div class="quote"><div class="qh"><span>نشرة <b>${esc(e.of)}</b> — قسم ${esc(secName(e.section))}</span></div><div class="qt">“${esc(e.quote)}”</div></div>`).join("");
     return `<div class="find fade"><div class="find-top"><span class="sev ${f.sev}">${SEV[f.sev]}</span><h4>${esc(f.title)}</h4></div>
       <div class="pair"><span>${esc(f.a.name)}</span>+<span>${esc(f.b.name)}</span></div>
@@ -724,6 +1031,34 @@ function paintFinds(finds, cab) {
       ${f.advice ? `<p class="adv">${ic("chat")}<span>${esc(f.advice)}</span></p>` : ""}
       ${evs ? `<div class="ev"><div style="font-size:13px;color:var(--mute)">الدليل من النص الرسمي:</div>${evs}</div>` : ""}</div>`;
   }).join("");
+  bindGraph();
+}
+
+function graphHTML(finds, cab) {
+  if (cab.length < 2) return "";
+  const n = cab.length, W = 520, H = n > 4 ? 400 : 330, cx = W / 2, cy = H / 2 - 6, R = Math.min(W, H) / 2 - 62;
+  const pos = cab.map((m, i) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / n; return [cx + R * Math.cos(a), cy + R * Math.sin(a)]; });
+  const idx = (m) => cab.indexOf(m);
+  const rank = { high: 3, moderate: 2, low: 1, info: 0 };
+  const best = {};
+  for (const f of finds) { const k = [idx(f.a), idx(f.b)].sort().join("-"); if (!best[k] || rank[f.sev] > rank[best[k]]) best[k] = f.sev; }
+  const edges = Object.entries(best).map(([k, sev]) => { const [i, j] = k.split("-").map(Number); const [x1, y1] = pos[i], [x2, y2] = pos[j];
+    return `<line class="edge ${sev}" data-a="${i}" data-b="${j}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`; }).join("");
+  const nodes = cab.map((m, i) => { const [x, y] = pos[i]; const [c1, c2] = palOf(m.en || m.name); const nm = m.name.length > 16 ? m.name.slice(0, 15) + "…" : m.name;
+    return `<g class="node" data-i="${i}" style="cursor:pointer"><circle cx="${x}" cy="${y}" r="26"/>
+      <rect x="${x - 14}" y="${y - 6}" width="28" height="12" rx="6" fill="${c1}"/><rect x="${x}" y="${y - 6}" width="14" height="12" rx="6" fill="${c2}" stroke="${c1}" stroke-width="1"/>
+      <text x="${x}" y="${y + 46}">${esc(nm)}</text></g>`; }).join("");
+  return `<div class="graph fade" id="graph"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="خريطة التداخلات">${edges}${nodes}</svg>
+    <div class="legend"><span><i style="background:#d92d20"></i>مهم</span><span><i style="background:#f79009"></i>متوسط</span><span><i style="background:#2e90fa"></i>بسيط</span><span>اضغط على دواء لتمييز تداخلاته</span></div></div>`;
+}
+function bindGraph() {
+  const g = $("#graph"); if (!g) return;
+  g.addEventListener("click", (e) => {
+    const nd = e.target.closest(".node"); const sel = nd && !nd.classList.contains("sel") ? nd.dataset.i : null;
+    $$(".node", g).forEach((x) => x.classList.toggle("sel", x.dataset.i === sel));
+    g.classList.toggle("dim", sel !== null);
+    $$(".edge", g).forEach((x) => x.classList.toggle("hl", sel !== null && (x.dataset.a === sel || x.dataset.b === sel)));
+  });
 }
 
 /* ---------- ABOUT ---------- */
@@ -734,6 +1069,8 @@ function aboutPage() {
     <div class="srcs">
       <a href="https://open.fda.gov/apis/drug/label/" target="_blank" rel="noopener">${ic("doc")}<div><b>نشرات الأدوية الرسمية — openFDA</b><span>النشرات المعتمدة (Structured Product Labeling) التي تقدمها الشركات لإدارة الغذاء والدواء الأمريكية، وتُحدَّث يومياً.</span></div></a>
       <a href="https://dailymed.nlm.nih.gov/" target="_blank" rel="noopener">${ic("link")}<div><b>DailyMed — المكتبة الوطنية الأمريكية للطب</b><span>لكل نشرة نعرض رابطها في DailyMed لتقرأها كاملة كما نُشرت.</span></div></a>
+      <a href="https://www.sfda.gov.sa/en/drugs-list" target="_blank" rel="noopener">${ic("globe")}<div><b>سجل الأدوية — الهيئة العامة للغذاء والدواء السعودية (SFDA)</b><span>الأسماء التجارية المسجلة في السعودية، التركيز، السعر، وطريقة الصرف (بوصفة أو بدون)، ونعرضها مع كل دواء.</span></div></a>
+      <a href="https://moh.gov.om/media/ns4p1sgi/guide-for-reporting-adverse-drug-reactions-quality-problems.pdf" target="_blank" rel="noopener">${ic("shield")}<div><b>وزارة الصحة العُمانية — مركز سلامة الدواء</b><span>الجهة الرقابية على الأدوية في عُمان. لا تتيح حالياً قاعدة بيانات أدوية عامة للبحث، لكن تقدر من خلالها الإبلاغ عن أي عرض جانبي أو مشكلة في جودة دواء.</span></div></a>
       <a href="https://lhncbc.nlm.nih.gov/RxNav/" target="_blank" rel="noopener">${ic("pill")}<div><b>قاموس الأدوية RxNorm</b><span>يربط الأسماء التجارية حول العالم (مثل بنادول وأوجمنتين) بالمادة الفعالة الصحيحة.</span></div></a>
     </div>
     <h2>كيف نضمن الدقة؟</h2>
