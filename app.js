@@ -1263,7 +1263,18 @@ $("#camGo").addEventListener("click", async () => {
 });
 
 /* ---------- boot ---------- */
-if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+const APP_VERSION = "17";
+if ("serviceWorker" in navigator && location.protocol === "https:") {
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((r) => r.update()).catch(() => {});
+}
+// phones keep old copies: if the published version is newer, drop the caches and reload once
+fetch("version.txt?t=" + Date.now(), { cache: "no-store" }).then((r) => r.ok ? r.text() : "").then(async (v) => {
+  v = v.trim();
+  if (!v || v === APP_VERSION || sessionStorage.getItem("tq_reloaded") === v) return;
+  sessionStorage.setItem("tq_reloaded", v);
+  try { for (const k of await caches.keys()) await caches.delete(k); } catch {}
+  location.replace(location.pathname + "?v=" + v + location.hash);
+}).catch(() => {});
 aiReady();
 go();
 })();
