@@ -10,6 +10,9 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const app = $("#app");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const ic = (n, cls = "i") => `<svg class="${cls}"><use href="#i-${n}"/></svg>`;
+// Fluent 3D illustrations (img/3d/*.webp)
+const i3 = (n, size = 40, cls = "") => `<img class="i3d ${cls}" src="img/3d/${n}.webp" width="${size}" height="${size}" alt="" loading="lazy" decoding="async">`;
+const flag = (c, h = 18) => `<img class="flagimg" src="img/flags/${c}.png" height="${h}" alt="" loading="lazy">`;
 const AR_RE = /[؀-ۿ]/;
 // model glitch guard: Arabic text must not contain Cyrillic/CJK characters or Latin glued into Arabic words
 const BAD_TXT = /[\u0400-\u04FF\u3040-\u30FF\u4E00-\u9FFF]|[a-z][\u0600-\u06FF]|[\u0600-\u06FF][a-z]/i;
@@ -112,8 +115,10 @@ function lev(a, b) { const d = Array.from({ length: a.length + 1 }, (_, i) => [i
   for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[a.length][b.length]; }
 function closeName(name, q) {
   const a = nName(name), b = nName(q); if (!a || !b) return false;
-  if (a === b || a.startsWith(b + " ") || b.startsWith(a + " ")) return true;
-  return b.length >= 8 && lev(a, b) <= 1;
+  // exact name only (or one typo in a long name): a shorter or longer name can be a different product
+  // (e.g. "amoxicillin / clavulanate" must never resolve to plain "amoxicillin")
+  if (a === b) return true;
+  return b.length >= 8 && lev(a, b) <= 1 && a.split("/").length === b.split("/").length;
 }
 async function rxResolve(term) {
   const t = String(term).replace(/\s+and\s+/gi, " / ");
@@ -268,27 +273,31 @@ async function openTerm(term, display, rxcui) {
   if (rxcui) return (location.hash = `#/drug/${rxcui}?n=${encodeURIComponent(display || "")}`);
   const busy = toastBusy("جارٍ البحث…");
   try {
-    let r = await rxResolve(t);
-    if (!r && /^[a-z]/i.test(t)) {
-      // Omani trade name: the MOH list gives its active ingredients
+    let r = null;
+    if (/^[a-z]/i.test(t)) {
+      // 1) Omani registered trade name: the MOH list gives its active ingredients
+      //    (an exact RxNorm brand match is checked inside rxResolve below as well)
       const om = await omanByTrade(t);
       if (om[0]) {
-        const US = Object.fromEntries(Object.entries(INN).map(([us, inn]) => [inn, us]));
-        r = await rxResolve(om[0].i.map((x) => { const w = x.n.toLowerCase().split(" ")[0]; return US[w] || w; }).join(" / "));
+        // RxNorm names combinations alphabetically ("acetaminophen / diphenhydramine")
+        r = await rxResolve([...new Set(om[0].i.map((x) => usName(x.n)))].sort().join(" / "));
       }
     }
+    // 2) international name (RxNorm)
+    if (!r) r = await rxResolve(t);
     if (!r && /^[a-z]/i.test(t)) {
       // Gulf trade name unknown to RxNorm: the Saudi registry gives its scientific name
       const q = t.toLowerCase().split(/\s+/)[0];
       const sf = await ai("sfda", { q, by: "trade" }, 30000).catch(() => null);
       const its = sf?.items || [];
-      let cand = its.filter((it) => it.trade.toLowerCase().split(/[\s\-]+/)[0] === q);
-      if (!cand.length) cand = its.filter((it) => it.trade.toLowerCase().startsWith(q));
+      const full = t.toLowerCase().trim();
+      let cand = its.filter((it) => it.trade.toLowerCase().startsWith(full));
+      if (!cand.length && !full.includes(" ")) cand = its.filter((it) => it.trade.toLowerCase().split(/[\s\-]+/)[0] === q);
       // the plain product (fewest ingredients) of that brand, not "Sinus"/"Cold" combinations
       cand.sort((a, b) => a.sci.split(",").length - b.sci.split(",").length || a.trade.length - b.trade.length);
       const US = Object.fromEntries(Object.entries(INN).map(([us, inn]) => [inn, us]));
       const sci = cand[0]?.sci;
-      if (sci) r = await rxResolve(sci.split(",").map((x) => { const w = x.trim().toLowerCase().split(" ")[0]; return US[w] || w; }).join(" / "));
+      if (sci) r = await rxResolve([...new Set(sci.split(",").map((x) => usName(x.trim())))].sort().join(" / "));
     }
     if (!r) return notFound(display);
     location.hash = `#/drug/${r.rxcui}?n=${encodeURIComponent(display || "")}`;
@@ -348,7 +357,7 @@ function profilePage() {
   const back = sessionStorage.getItem("tq_back") || "";
   app.innerHTML = `<section class="wrap page fade" style="max-width:760px">
     <div class="you" style="margin-top:0">
-      <h3><span class="hi">${ic("user")}</span>ملفي الصحي</h3>
+      <h3><span class="hi3">${i3("clipboard", 40)}</span>ملفي الصحي</h3>
       <p style="color:var(--mute);margin:6px 0 0;font-size:14.5px">نستخدمه لنعرض لك من النشرة الرسمية الجرعة المكتوبة لفئتك العمرية، والتحذيرات التي تخص حالتك. يُحفظ في جهازك فقط، ولا يُرسل إلا مع طلب الدواء الذي تفتحه.</p>
       <div class="fld"><div class="lb">العمر</div>
         <div class="agebox"><input type="range" id="pAge" min="0" max="100" value="${p.age || 30}"><output id="pAgeO">${p.age || 30} سنة</output></div></div>
@@ -390,7 +399,7 @@ async function loadYou(ctx) {
   const z = $("#you"); if (!z) return;
   const p = getProf();
   if (!p) {
-    z.innerHTML = `<div class="you empty rv"><span class="hi" style="width:48px;height:48px;border-radius:14px;display:grid;place-items:center;background:linear-gradient(135deg,#f5b14c,#e07b39);color:#fff;flex:none">${ic("user")}</span>
+    z.innerHTML = `<div class="you empty rv"><span style="flex:none">${i3("clipboard", 56)}</span>
       <div style="flex:1"><h3 style="font-size:17px">اعرف ما يخصك أنت من هذا الدواء</h3><p style="margin:2px 0 0;color:var(--mute);font-size:14.5px">أدخل عمرك وأمراضك المزمنة مرة واحدة، ونعرض لك الجرعة المكتوبة لفئتك والتحذيرات التي تخص حالتك.</p></div>
       <button class="btn pri" id="youGo">${ic("user")} أنشئ ملفي الصحي</button></div>`;
     $("#youGo").onclick = goProfile; reveal(); return;
@@ -401,7 +410,8 @@ async function loadYou(ctx) {
     conditions: (p.conds || []).map((k) => CONDS.find((c) => c[0] === k)?.[2]).filter(Boolean), meds, allergies: p.allergies };
   const key = "you:" + ctx.L.set_id + ":" + profHash(prof);
   const chips = profSummary(p).map((x) => `<span>${esc(x)}</span>`).join("");
-  const head = `<h3><span class="hi">${ic("user")}</span>ما يخصك أنت<button class="btn ghost sm" id="youEd" style="margin-inline-start:auto">تعديل ملفي</button></h3><div class="pchips">${chips}</div>`;
+  const who = p.pregnant ? "pregnant" : p.age >= 65 ? "older" : p.age && p.age < 12 ? "baby" : p.sex === "f" ? "woman" : "man";
+  const head = `<h3><span class="hi3">${i3(who, 40)}</span>ما يخصك أنت<button class="btn ghost sm" id="youEd" style="margin-inline-start:auto">تعديل ملفي</button></h3><div class="pchips">${chips}</div>`;
   z.innerHTML = `<div class="you">${head}<div class="loading-ai" style="margin-top:10px;border:0;padding:8px 0;background:transparent"><span class="spin"></span>نطابق ملفك الصحي مع النشرة الرسمية…</div></div>`;
   $("#youEd").onclick = goProfile;
   let r = store.get("youc", {})[key];
@@ -455,7 +465,7 @@ function renderClock(ctx) {
   const now = new Date(); const def = `${String(now.getHours()).padStart(2, "0")}:00`;
   z.innerHTML = `<div class="clockc rv">
     <svg viewBox="0 0 220 220" id="clkSvg" aria-hidden="true"></svg>
-    <div><h3>${ic("clock")} منظّم الجرعات</h3>
+    <div><h3>${i3("alarm", 36)} منظّم الجرعات</h3>
       <p class="d">النشرة تذكر: جرعة كل ${esc(sc.range)} ساعات${sc.maxU ? `، وبحد أقصى ${sc.maxU} ${esc(sc.unitW)} خلال 24 ساعة` : ""}. اختر وقت أول جرعة ونرتّب لك اليوم.</p>
       <label>وقت أول جرعة <input type="time" id="clkT" value="${def}"></label>
       <div class="slots" id="clkS"></div>
@@ -497,8 +507,13 @@ function renderClock(ctx) {
 
 /* ---------- Saudi FDA registry ---------- */
 function arBrand(ar) { const k = normAr(ar).replace(/^ال/, ""); for (const [a, b] of Object.entries(D.AR_BRAND || {})) if (normAr(a) === k) return b; return ""; }
-const INN = { acetaminophen: "paracetamol", albuterol: "salbutamol", glyburide: "glibenclamide", epinephrine: "adrenaline", norepinephrine: "noradrenaline",
+const INN = { clavulanate: "clavulan", acetaminophen: "paracetamol", albuterol: "salbutamol", glyburide: "glibenclamide", epinephrine: "adrenaline", norepinephrine: "noradrenaline",
   clavulanate: "clavulan", meperidine: "pethidine", cyclosporine: "ciclosporin", dicyclomine: "dicycloverine", levalbuterol: "levosalbutamol", isoproterenol: "isoprenaline" };
+// Omani/Saudi INN wording -> RxNorm (US) ingredient name
+const US_OF = { paracetamol: "acetaminophen", salbutamol: "albuterol", glibenclamide: "glyburide", adrenaline: "epinephrine", noradrenaline: "norepinephrine",
+  clavulanic: "clavulanate", pethidine: "meperidine", ciclosporin: "cyclosporine", dicycloverine: "dicyclomine", levosalbutamol: "levalbuterol", isoprenaline: "isoproterenol",
+  aciclovir: "acyclovir", frusemide: "furosemide", lignocaine: "lidocaine", amoxycillin: "amoxicillin", amoxicyllin: "amoxicillin", sulphamethoxazole: "sulfamethoxazole", chlorphenamine: "chlorpheniramine" };
+const usName = (n) => { const w = String(n).toLowerCase().split(/\s+/)[0]; return US_OF[w] || w; };
 const innOf = (n) => { const f = String(n).toLowerCase().split(/\s+/)[0]; return INN[f] || f; };
 async function sfdaFor(ings, brand) {
   const want = ings.map((i) => innOf(i.name));
@@ -515,13 +530,13 @@ async function sfdaFor(ings, brand) {
 }
 async function loadReg(ctx, ings, brand) {
   const z = $("#regZone"); if (!z) return;
-  z.innerHTML = `<div class="reg"><h3><span class="flag">${ic("globe")}</span>مسجّل في المملكة العربية السعودية</h3><div class="loading-ai" style="border:0;padding:10px 0;background:transparent"><span class="spin"></span>نبحث في سجل هيئة الغذاء والدواء السعودية…</div></div>`;
+  z.innerHTML = `<div class="reg"><h3><span class="flag fl">${flag("sa", 22)}</span>مسجّل في المملكة العربية السعودية</h3><div class="loading-ai" style="border:0;padding:10px 0;background:transparent"><span class="spin"></span>نبحث في سجل هيئة الغذاء والدواء السعودية…</div></div>`;
   const { items, any } = await sfdaFor(ings, brand);
   if (ctx.run !== RUN || !$("#regZone")) return;
   const fmtS = (it) => it.strength ? `${it.strength.replace(/,/g, " / ")} ${it.unit || ""}`.trim() : "";
   const legal = (l) => /otc/i.test(l) ? `<span class="lg otc">بدون وصفة</span>` : /prescri/i.test(l) ? `<span class="lg rx">بوصفة طبية</span>` : "";
   z.innerHTML = `<div class="reg rv">
-    <h3><span class="flag">${ic("globe")}</span>مسجّل في المملكة العربية السعودية</h3>
+    <h3><span class="flag fl">${flag("sa", 22)}</span>مسجّل في المملكة العربية السعودية</h3>
     <p class="d">من السجل الرسمي للأدوية في الهيئة العامة للغذاء والدواء (SFDA): الأسماء التجارية المتداولة في الخليج بنفس المادة الفعالة، مع التركيز والسعر وطريقة الصرف.</p>
     ${items.length ? `<div class="rgrid">${items.slice(0, 9).map((it) => `<div class="rcard">
         <b>${esc(title(it.trade))}</b>
@@ -559,9 +574,12 @@ function omanMatch(data, ings) {
 async function omanByTrade(q) {
   const d = await omanData().catch(() => null); if (!d) return [];
   const s = q.toLowerCase().trim(); if (s.length < 3) return [];
-  let m = d.items.filter((it) => it._t.split(/[\s\-]+/)[0] === s.split(/\s+/)[0]);
-  if (!m.length) m = d.items.filter((it) => it._t.startsWith(s));
-  return m.sort((a, b) => a.i.length - b.i.length || a.t.length - b.t.length);
+  // whole typed phrase first ("panadol extra" -> Panadol Extra), then the brand's other products
+  const full = d.items.filter((it) => it._t.startsWith(s + " ") || it._t === s);
+  const brand = d.items.filter((it) => it._t.split(/[\s\-]+/)[0] === s.split(/\s+/)[0] && !full.includes(it));
+  const byIng = (a, b) => a.i.length - b.i.length || a.t.length - b.t.length;
+  // a multi-word name that is not in the list must not fall back to the brand's plain product
+  return [...full.sort(byIng), ...(s.includes(" ") ? [] : brand.sort(byIng))];
 }
 async function loadOman(ctx, ings, brand) {
   const z = $("#omanZone"); if (!z) return;
@@ -583,13 +601,15 @@ async function loadOman(ctx, ings, brand) {
       <div class="packs">${g.packs.map((x) => `<span><em>${esc(x.p)}</em><b>${x.pr ? esc(x.pr) + " ر.ع" : "—"}</b></span>`).join("")}</div>
       <span class="regno">${esc(g.m)}${g.m ? " · " : ""}<span class="ltr">${esc(g.packs.map((x) => x.r).join("، "))}</span></span></div>`;
   z.innerHTML = `<div class="reg omanp rv">
-    <h3><span class="flag om">${ic("shield")}</span>مسجّل في سلطنة عُمان</h3>
+    <h3><span class="flag fl">${flag("om", 22)}</span>مسجّل في سلطنة عُمان</h3>
     <p class="d">من القائمة الرسمية للمستحضرات الصيدلانية المسجلة وأسعارها، الصادرة عن مركز سلامة الدواء بوزارة الصحة العُمانية (آخر تحديث ${esc(d.meta.updated)}). الأسعار بالريال العُماني كما اعتمدتها الوزارة.</p>
     ${show.length ? `<div class="rgrid">${show.map(card).join("")}</div>
       ${groups.length > show.length ? `<button class="btn sec sm" id="omMore" style="margin-top:12px">عرض كل المنتجات (${groups.length})</button>` : ""}`
       : `<p style="color:var(--mute);margin:0">لم نجد منتجاً بنفس المادة الفعالة في القائمة العُمانية الرسمية. قد يكون مسجلاً باسم علمي مختلف، فاسأل الصيدلي.</p>`}
     <div class="omn">${ic("doc")}<span>المصدر: <a href="${esc(d.meta.url)}" target="_blank" rel="noopener">وزارة الصحة — مركز سلامة الدواء ↗</a>. وجود المنتج في القائمة يعني أنه مسجل في عُمان، والسعر هو السعر المعتمد للجمهور.</span></div>
   </div>`;
+  const bd = $("#omBadge");
+  if (bd && groups.length) { const prices = items.map((x) => parseFloat(x.pr)).filter((x) => x > 0); bd.hidden = false; bd.innerHTML = `${flag("om", 12)} مسجّل في عُمان${prices.length ? ` · من ${Math.min(...prices).toFixed(2)} ر.ع` : ""}`; }
   const more = $("#omMore"); if (more) more.onclick = () => { $(".omanp .rgrid").innerHTML = groups.map(card).join(""); more.remove(); };
   reveal();
 }
@@ -607,7 +627,9 @@ function home() {
   app.innerHTML = `<section class="wrap hero">
     <div class="fx" aria-hidden="true">
       <span class="blob a"></span><span class="blob b"></span><span class="blob c"></span>
-      ${caps.map(([k, st, cls]) => capHTML(k, st, cls)).join("")}
+      ${[["pill", "top:24px;right:4%;--d:9s", 92, ""], ["stethoscope", "top:300px;right:1%;--d:11s;--dl:-3s", 78, ""], ["syringe", "top:40px;left:6%;--d:10s;--dl:-5s", 74, "hide-m"],
+         ["thermometer", "top:250px;left:2%;--d:12s;--dl:-2s", 64, "hide-m"], ["bandage", "top:130px;left:22%;--d:13s;--dl:-6s", 46, "hide-m"], ["dna", "top:300px;right:22%;--d:14s;--dl:-4s", 50, "hide-m"]]
+        .map(([n, st, sz, cls]) => `<img class="f3 ${cls}" src="img/3d/${n}.webp" style="${st}" width="${sz}" height="${sz}" alt="">`).join("")}
       <span class="tab" style="--w:44px;top:150px;right:16%;--dl:-4s"></span><span class="tab" style="--w:30px;top:20px;left:20%;--d:14s"></span>
       ${plus("top:120px;left:14%;width:26px")}${plus("top:260px;right:24%;width:18px;animation-delay:-5s")}
       <svg class="mol" viewBox="0 0 180 120"><line x1="20" y1="60" x2="70" y2="30"/><line x1="70" y1="30" x2="120" y2="60"/><line x1="120" y1="60" x2="160" y2="30"/><line x1="70" y1="30" x2="70" y2="4"/><line x1="120" y1="60" x2="120" y2="105"/><circle cx="20" cy="60" r="7"/><circle cx="70" cy="30" r="7"/><circle cx="120" cy="60" r="7"/><circle cx="160" cy="30" r="7"/><circle cx="120" cy="105" r="6"/></svg>
@@ -628,21 +650,21 @@ function home() {
   </section>
   <div class="ticker" aria-label="أدوية شائعة"><div class="row">${[...TICK, ...TICK].map((n) => { const [a, b] = palOf(n); return `<button data-t="${n}"><i style="--c1:${a};--c2:${b}"></i>${n}</button>`; }).join("")}</div></div>
   <section class="wrap">
-    ${p ? "" : `<div class="profcta rv"><div class="pi2">${ic("user")}</div><div><h3>ملفك الصحي يجعل الشرح لك أنت</h3><p>العمر، الحمل، والأمراض المزمنة مثل الكبد والكلى والضغط والسكري. مرة واحدة، ويُحفظ في جهازك فقط.</p></div><button class="btn pri" id="hpProf">أنشئ ملفي</button></div>`}
+    ${p ? "" : `<div class="profcta rv"><div class="pi2">${i3("clipboard", 56)}</div><div><h3>ملفك الصحي يجعل الشرح لك أنت</h3><p>العمر، الحمل، والأمراض المزمنة مثل الكبد والكلى والضغط والسكري. مرة واحدة، ويُحفظ في جهازك فقط.</p></div><button class="btn pri" id="hpProf">أنشئ ملفي</button></div>`}
     <div class="feat">
-      <div class="fcard rv" style="--g1:#14705f;--g2:#0d4f43"><div class="ft">${ic("doc")}</div><h3>من النشرة الرسمية</h3><p>المعلومة من النشرة المعتمدة لدى الجهة الرقابية، لا من منتديات أو مواقع عامة.</p></div>
-      <div class="fcard rv" style="--g1:#2e6fd8;--g2:#1e4fa8"><div class="ft">${ic("checkc")}</div><h3>كل جملة لها دليل</h3><p>زر «النشرة» بجانب كل معلومة يعرض النص الأصلي، والجملة التي لا دليل لها تُحذف تلقائياً.</p></div>
-      <div class="fcard rv" style="--g1:#f5b14c;--g2:#e07b39"><div class="ft">${ic("user")}</div><h3>ما يخصك أنت</h3><p>الجرعة المكتوبة لعمرك، وتنبيهات تخص أمراضك المزمنة وأدويتك الأخرى.</p></div>
-      <div class="fcard rv" style="--g1:#d0342c;--g2:#0f7a4a"><div class="ft">${ic("shield")}</div><h3>مسجّل في عُمان</h3><p>الأسماء التجارية الموجودة في عُمان وأسعارها الرسمية، من قائمة وزارة الصحة العُمانية، ومعها السجل السعودي.</p></div>
+      <div class="fcard rv" style="--g1:#14705f;--g2:#0d4f43"><div class="ft3">${i3("page", 64)}</div><h3>من النشرة الرسمية</h3><p>المعلومة من النشرة المعتمدة لدى الجهة الرقابية، لا من منتديات أو مواقع عامة.</p></div>
+      <div class="fcard rv" style="--g1:#2e6fd8;--g2:#1e4fa8"><div class="ft3">${i3("search", 64)}</div><h3>كل جملة لها دليل</h3><p>زر «النشرة» بجانب كل معلومة يعرض النص الأصلي، والجملة التي لا دليل لها تُحذف تلقائياً.</p></div>
+      <div class="fcard rv" style="--g1:#f5b14c;--g2:#e07b39"><div class="ft3">${i3("stethoscope", 64)}</div><h3>ما يخصك أنت</h3><p>الجرعة المكتوبة لعمرك، وتنبيهات تخص أمراضك المزمنة وأدويتك الأخرى.</p></div>
+      <div class="fcard rv" style="--g1:#d0342c;--g2:#0f7a4a"><div class="ft3">${i3("pill", 64)}</div><h3>مسجّل في عُمان ${flag("om", 16)}</h3><p>الأسماء التجارية الموجودة في عُمان وأسعارها الرسمية، من قائمة وزارة الصحة العُمانية، ومعها السجل السعودي.</p></div>
     </div>
     <div class="srcbar rv"><span>وزارة الصحة العُمانية <em>قائمة الأدوية المسجلة وأسعارها</em></span><span>FDA <em>إدارة الغذاء والدواء الأمريكية</em></span><span>SFDA <em>هيئة الغذاء والدواء السعودية</em></span><span>RxNorm <em>المكتبة الوطنية للطب</em></span><span>DailyMed <em>النشرات الكاملة</em></span></div>
     <div class="how rv" style="margin-top:34px">
       <div><h2>كيف يعمل ترياق؟</h2><p>أربع خطوات، وكل خطوة لها مصدر معروف تقدر تتحقق منه.</p></div>
       <div class="steps" style="grid-template-columns:repeat(2,1fr)">
-        <div class="step"><b>1</b><span>نتعرف على المادة الفعالة من الاسم أو صورة العلبة.</span></div>
-        <div class="step"><b>2</b><span>نجلب أحدث نشرة رسمية للمادة نفسها، بتاريخها ورقمها.</span></div>
-        <div class="step"><b>3</b><span>نكتب الشرح بالعربية ونطابق كل جملة حرفياً مع النشرة.</span></div>
-        <div class="step"><b>4</b><span>نطابق النشرة مع ملفك الصحي وأدوية بيتك، ونبيّن ما يخصك.</span></div>
+        <div class="step">${i3("camera", 44)}<b>1</b><span>نتعرف على المادة الفعالة من الاسم أو صورة العلبة.</span></div>
+        <div class="step">${i3("page", 44)}<b>2</b><span>نجلب أحدث نشرة رسمية للمادة نفسها، بتاريخها ورقمها.</span></div>
+        <div class="step">${i3("check", 44)}<b>3</b><span>نكتب الشرح بالعربية ونطابق كل جملة حرفياً مع النشرة.</span></div>
+        <div class="step">${i3("stethoscope", 44)}<b>4</b><span>نطابق النشرة مع ملفك الصحي وأدوية بيتك، ونبيّن ما يخصك.</span></div>
       </div>
     </div>
   </section>`;
@@ -656,18 +678,18 @@ function home() {
 
 /* ---------- DRUG PAGE ---------- */
 const GROUPS = [
-  ["uses", "دواعي الاستعمال", "target", ""],
-  ["how", "طريقة الاستعمال والجرعة", "clock", ""],
-  ["avoid", "لا تستخدمه إذا", "ban", "danger"],
-  ["warnings", "تحذيرات مهمة", "alert", "warn"],
-  ["side_serious", "أوقفه واطلب المساعدة فوراً إذا ظهر", "siren", "danger"],
-  ["ask_doctor", "استشر الطبيب أو الصيدلي أولاً إذا", "chat", ""],
-  ["interactions", "تداخلات مع أدوية أخرى أو أطعمة", "link", "warn"],
-  ["side_common", "آثار جانبية شائعة", "pulse", ""],
-  ["pregnancy", "الحمل والرضاعة", "baby", ""],
-  ["special", "الأطفال وكبار السن وحالات خاصة", "users", ""],
-  ["overdose", "الجرعة الزائدة", "siren", "danger"],
-  ["storage", "التخزين", "temp", ""],
+  ["uses", "دواعي الاستعمال", "target", "", "bullseye"],
+  ["how", "طريقة الاستعمال والجرعة", "clock", "", "alarm"],
+  ["avoid", "لا تستخدمه إذا", "ban", "danger", "noentry"],
+  ["warnings", "تحذيرات مهمة", "alert", "warn", "warning"],
+  ["side_serious", "أوقفه واطلب المساعدة فوراً إذا ظهر", "siren", "danger", "siren"],
+  ["ask_doctor", "استشر الطبيب أو الصيدلي أولاً إذا", "chat", "", "stethoscope"],
+  ["interactions", "تداخلات مع أدوية أخرى أو أطعمة", "link", "warn", "link"],
+  ["side_common", "آثار جانبية شائعة", "pulse", "", "facethermo"],
+  ["pregnancy", "الحمل والرضاعة", "baby", "", "pregnant"],
+  ["special", "الأطفال وكبار السن وحالات خاصة", "users", "", "older"],
+  ["overdose", "الجرعة الزائدة", "siren", "danger", "ambulance"],
+  ["storage", "التخزين", "temp", "", "thermometer"],
 ];
 const RAW_FOR = { uses: ["indications_and_usage", "purpose"], how: ["dosage_and_administration"], avoid: ["contraindications", "do_not_use"],
   warnings: ["warnings_and_cautions", "warnings"], side_serious: ["stop_use"], ask_doctor: ["ask_doctor", "ask_doctor_or_pharmacist"],
@@ -679,7 +701,7 @@ async function drugPage(r, run) {
   const rxcui = r.arg; const shown = r.q.get("n") || "";
   app.innerHTML = `<section class="wrap page">
     <div class="crumbs"><a href="#/">البحث</a> ${ic("chev")} <span>${esc(shown || "دواء")}</span></div>
-    <div class="head"><div class="head-top"><div class="pill-ic">${ic("pill")}</div><div style="flex:1">
+    <div class="head"><div class="head-top"><div class="pill-ic">${i3("pill", 44)}</div><div style="flex:1">
       <div class="sk" style="height:30px;width:55%"></div><div class="sk" style="height:16px;width:35%;margin-top:10px"></div></div></div>
       <ul class="prog" id="prog">
         <li class="now" data-s="1"><span class="spin"></span> التعرف على المادة الفعالة</li>
@@ -754,13 +776,14 @@ function renderDrug(ctx) {
     <div class="crumbs"><a href="#/">البحث</a> ${ic("chev")} <span>${esc(display)}</span></div>
     <div class="head">
       <div class="art" aria-hidden="true">${capHTML(term)}<span class="tab"></span><span class="tab t2"></span></div>
-      <div class="head-top"><div class="pill-ic">${ic("pill")}</div><div style="flex:1;min-width:0">
+      <div class="head-top"><div class="pill-ic">${i3("pill", 44)}</div><div style="flex:1;min-width:0">
         <h1 id="dName">${esc(display)}</h1>
         <div class="en ltr" style="text-align:right">${esc(title(term))}${res.brand ? ` · ${esc(res.brand)}` : ""}</div>
         <div class="badges">
           ${res.ings.map((i) => `<span class="badge ing ltr">${esc(title(i.name))}</span>`).join("")}
           <span class="badge ${isOtc ? "otc" : "rx"}">${isOtc ? "يصرف بدون وصفة (في أمريكا)" : "يصرف بوصفة طبية"}</span>
           ${route ? `<span class="badge">${esc(D.ROUTE_AR[route] || title(route))}</span>` : ""}
+          <span class="badge om" id="omBadge" hidden></span>
           ${cAr.map((c) => `<span class="badge">${esc(c)}</span>`).join("")}
         </div>
       </div></div>
@@ -772,27 +795,30 @@ function renderDrug(ctx) {
         <button class="btn ghost" id="aPrint">${ic("print")} طباعة</button>
       </div>
     </div>
+    <div class="srcorder"><span class="lb">مصادر هذه الصفحة بالترتيب:</span>
+      <span>${flag("om", 14)} 1. وزارة الصحة العُمانية <em>التسجيل والسعر</em></span>
+      <span>${flag("sa", 14)} 2. هيئة الغذاء والدواء السعودية <em>الأسماء الخليجية</em></span>
+      <span>${flag("us", 14)} 3. FDA الأمريكية <em>النشرة الكاملة</em></span></div>
     <div class="source">
-      <div class="si">${ic("doc")}</div>
-      <div><b>المصدر: النشرة الرسمية المعتمدة لدى FDA</b>
+      <div class="si">${flag("us", 20)}</div>
+      <div><b>النشرة الكاملة: المعتمدة لدى FDA الأمريكية</b>
         <span><span class="ltr">${esc(title(o.brand_name?.[0] || term))}</span> — <span class="ltr">${esc(o.manufacturer_name?.[0] || "")}</span> · تاريخ النسخة <span class="ltr">${fmtDate(L.effective_time)}</span> ·
         <a href="${dailymed(L.set_id)}" target="_blank" rel="noopener">افتحها في DailyMed ↗</a></span></div>
       <span class="vchip" id="vchip" style="display:none"></span>
     </div>
     <nav class="dtabs" id="dtabs">
-      <button data-go="you">${ic("user")} لك</button><button data-go="aiZone">${ic("doc")} الشرح</button>
-      <button data-go="omanZone">${ic("shield")} في عُمان</button><button data-go="ask">${ic("chat")} اسأل</button><button data-go="raw">${ic("layers")} النشرة</button>
+      <button data-go="omanZone">${flag("om", 14)} في عُمان</button><button data-go="you">${ic("user")} لك</button><button data-go="aiZone">${ic("doc")} الشرح</button><button data-go="ask">${ic("chat")} اسأل</button><button data-go="raw">${ic("layers")} النشرة</button>
     </nav>
     ${(rts.length > 1 || typeBtns || strBtns) ? `<div class="variants"><span>الشكل:</span>${variantBtns}${typeBtns}${strBtns}</div>` : ""}
     ${isOtc && st ? `<div class="alert blu" style="padding:12px 16px">${ic("pill")}<p>الجرعات في هذه النشرة لمنتج تركيزه <b class="ltr">${esc(st)} mg</b> في القرص أو الجرعة الواحدة. تأكد أن تركيز دوائك هو نفسه، وإذا كان مختلفاً اختر التركيز الصحيح من الأعلى.</p></div>` : ""}
     ${L.boxed_warning ? `<div class="alert red" id="boxed">${ic("alert")}<div><h4>تحذير مؤطّر من FDA (أعلى درجات التحذير)</h4><div id="boxedBody"><p class="ltr" style="text-align:left">${esc(txt(L.boxed_warning).slice(0, 700))}${txt(L.boxed_warning).length > 700 ? "…" : ""}</p></div></div></div>` : ""}
+    <div id="omanZone" data-anchor></div>
     <div id="you" data-anchor></div>
     <div id="clockZone"></div>
     <div id="aiZone" data-anchor><div class="loading-ai"><span class="spin"></span><div>نكتب الشرح العربي ونطابق كل جملة مع نص النشرة… <span style="color:var(--mute)">(أول مرة قد تستغرق حتى دقيقة، وبعدها يفتح فوراً)</span></div></div></div>
-    <div id="omanZone" data-anchor></div>
     <div id="regZone"></div>
     <div class="ask" id="ask" data-anchor>
-      <h3>${ic("chat")} اسأل عن هذا الدواء</h3>
+      <h3>${i3("speech", 36)} اسأل عن هذا الدواء</h3>
       <p class="d">نجيبك من النشرة الرسمية فقط، ومع الإجابة النص الذي اعتمدنا عليه. إذا لم تذكر النشرة الجواب نقول لك ذلك بوضوح.</p>
       <form class="askrow" id="askF"><input id="askQ" maxlength="300" placeholder="مثلاً: هل آخذه قبل الأكل أو بعده؟"><button class="btn pri">اسأل</button></form>
       <div class="chips">${["هل آخذه قبل الأكل أو بعده؟", "هل يسبب النعاس؟", "هل هو آمن أثناء الحمل؟", "ماذا أفعل إذا نسيت جرعة؟", "ما أقصى جرعة في اليوم؟"].map((q) => `<button class="chip" type="button">${q}</button>`).join("")}</div>
@@ -879,7 +905,7 @@ async function loadExplain(ctx) {
     // boxed warning in Arabic if available
     const boxedPts = Object.values(r.groups).flat().filter((b) => b.s === "boxed_warning");
     if (boxedPts.length && $("#boxedBody")) { $("#boxedBody").innerHTML = bulletsHTML(boxedPts); bindCites($("#boxed")); }
-    const card = ([g, t, icon, tone]) => `<div class="sec ${tone}"><h3><span class="hi">${ic(icon)}</span>${t}</h3>${bulletsHTML(r.groups[g])}</div>`;
+    const card = ([g, t, icon, tone, art]) => `<div class="sec ${tone}"><h3><span class="hi3">${i3(art, 34)}</span>${t}</h3>${bulletsHTML(r.groups[g])}</div>`;
     const has = GROUPS.filter(([g]) => r.groups[g]?.length);
     const top = has.filter(([g]) => g === "uses" || g === "how");
     const rest = has.filter(([g]) => g !== "uses" && g !== "how");
@@ -901,7 +927,7 @@ function rawFallback(ctx, why) {
     if (!keys.length) return "";
     const body = keys.map((k) => txt(L[k])).join("\n\n");
     const short = body.length > 900 ? body.slice(0, 900) + "…" : body;
-    return `<div class="sec ${tone}"><h3><span class="hi">${ic(icon)}</span>${t}<small>نص النشرة الأصلي</small></h3><div class="ltr" style="text-align:left;font-size:14.5px;line-height:1.7;color:var(--ink2);white-space:pre-line">${esc(short)}</div>
+    return `<div class="sec ${tone}"><h3><span class="hi3">${i3(GROUPS.find((x) => x[0] === g)[4], 34)}</span>${t}<small>نص النشرة الأصلي</small></h3><div class="ltr" style="text-align:left;font-size:14.5px;line-height:1.7;color:var(--ink2);white-space:pre-line">${esc(short)}</div>
       ${body.length > 900 ? `<a href="#raw-${keys[0]}" data-raw="${keys[0]}" style="font-size:14px">اقرأ القسم كاملاً</a>` : ""}</div>`;
   }).join("");
   $("#aiZone").innerHTML = `<div class="alert amb">${ic("alert")}<div><h4>${msg}</h4><p>نعرض لك أدناه النص الرسمي للنشرة كما هو، مرتباً حسب الموضوع.</p></div></div><div class="grid">${cards}</div>`;
@@ -958,8 +984,8 @@ function cabinetPage(r, run) {
   $("#addMed").onclick = () => { $("#sq").focus(); };
   $$(".med .x").forEach((b) => b.onclick = () => { const c = store.get("cab", []); c.splice(+b.dataset.i, 1); store.set("cab", c); go(); });
   if (cab.length >= 2) runInteractions(cab, run);
-  else $("#ix").innerHTML = cab.length ? `<div class="verdict ok"><div class="vi">${ic("box")}</div><div><h3>أضف دواءً آخر لبدء الفحص</h3><p>الفحص يحتاج دواءين على الأقل.</p></div></div>`
-    : `<div class="verdict ok" style="background:#fff;border-color:var(--line);color:var(--ink2)"><div class="vi" style="background:var(--pri-soft);color:var(--pri)">${ic("box")}</div><div><h3>خزانتك فارغة</h3><p>ابحث عن دواء ثم اضغط «أضف إلى خزانتي».</p></div></div>`;
+  else $("#ix").innerHTML = cab.length ? `<div class="verdict ok"><div class="vi">${i3("box", 40)}</div><div><h3>أضف دواءً آخر لبدء الفحص</h3><p>الفحص يحتاج دواءين على الأقل.</p></div></div>`
+    : `<div class="verdict ok" style="background:#fff;border-color:var(--line);color:var(--ink2)"><div class="vi" style="background:var(--pri-soft)">${i3("box", 40)}</div><div><h3>خزانتك فارغة</h3><p>ابحث عن دواء ثم اضغط «أضف إلى خزانتي».</p></div></div>`;
 }
 
 const CUE = /\b(with|concomitant|concurrent|combination|together|taking|other|use of|coadministration|co-administration|interact|avoid|do not use|in patients receiving|in patients taking)\b/i;
@@ -1094,8 +1120,8 @@ function paintFinds(finds, cab) {
   const hi = finds.filter((f) => f.sev === "high").length, mo = finds.filter((f) => f.sev === "moderate").length;
   const pairs = cab.length * (cab.length - 1) / 2;
   const v = !finds.length
-    ? `<div class="verdict ok fade"><div class="vi">${ic("checkc")}</div><div><h3>لم نجد تنبيهات بين ${cab.length} أدوية (${pairs} ${pairs === 1 ? "تركيبة" : "تركيبات"})</h3><p>لا توجد مادة مكررة، ولا تذكر النشرات الرسمية تداخلاً بينها. هذا لا يعني أن الجمع آمن بالتأكيد، فاسأل الصيدلي.</p></div></div>`
-    : `<div class="verdict ${hi ? "high" : mo ? "mod" : "ok"} fade"><div class="vi">${ic(hi ? "alert" : "doc")}</div><div><h3>${hi ? `${hi} ${hi === 1 ? "تنبيه مهم" : "تنبيهات مهمة"}` : `${finds.length} ${finds.length === 1 ? "ملاحظة" : "ملاحظات"}`} في خزانتك</h3><p>راجعها مع الصيدلي أو الطبيب. لا توقف دواءً موصوفاً لك من نفسك.</p></div></div>`;
+    ? `<div class="verdict ok fade"><div class="vi">${i3("check", 40)}</div><div><h3>لم نجد تنبيهات بين ${cab.length} أدوية (${pairs} ${pairs === 1 ? "تركيبة" : "تركيبات"})</h3><p>لا توجد مادة مكررة، ولا تذكر النشرات الرسمية تداخلاً بينها. هذا لا يعني أن الجمع آمن بالتأكيد، فاسأل الصيدلي.</p></div></div>`
+    : `<div class="verdict ${hi ? "high" : mo ? "mod" : "ok"} fade"><div class="vi">${i3(hi ? "warning" : "clipboard", 40)}</div><div><h3>${hi ? `${hi} ${hi === 1 ? "تنبيه مهم" : "تنبيهات مهمة"}` : `${finds.length} ${finds.length === 1 ? "ملاحظة" : "ملاحظات"}`} في خزانتك</h3><p>راجعها مع الصيدلي أو الطبيب. لا توقف دواءً موصوفاً لك من نفسك.</p></div></div>`;
   const SEV = { high: "مهم", moderate: "متوسط", low: "بسيط", info: "للعلم" };
   ix.innerHTML = v + graphHTML(finds, cab) + finds.map((f) => {
     const evs = f.evidence.map((e) => `<div class="quote"><div class="qh"><span>نشرة <b>${esc(e.of)}</b> — قسم ${esc(secName(e.section))}</span></div><div class="qt">“${esc(e.quote)}”</div></div>`).join("");
