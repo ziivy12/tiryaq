@@ -40,8 +40,12 @@ svg.i{width:20px;height:20px;flex:none;fill:currentColor}
 .ft3{margin:-6px 0 8px}
 .fcard .ft3 img{transition:transform .35s cubic-bezier(.2,.8,.2,1)}
 .fcard:hover .ft3 img{transform:scale(1.08) rotate(-6deg)}
-.step img{display:block;margin-bottom:8px}
-.step b{display:inline-grid!important}
+.step{position:relative;padding-top:18px!important}
+.step img{display:block;margin-bottom:12px}
+/* step number: its own badge in the card corner, away from the text */
+.step b{position:absolute;top:14px;left:14px;margin:0!important;width:30px!important;height:30px!important;border-radius:50%!important;
+  display:grid!important;place-items:center;font-size:14px;background:rgba(255,255,255,.14)!important;color:#fff!important;border:1.5px solid rgba(255,255,255,.55)}
+.step span{display:block;line-height:1.75}
 .badge.om{background:#fff1f0;color:#b42318;border:1px solid #f3c6c2}
 .srcorder{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px;font-size:13px}
 .srcorder .lb{color:var(--mute);font-weight:600}
@@ -573,7 +577,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;op
   <symbol id="i-home" viewBox="0 0 24 24"><path fill="currentColor" d="M2 12.2039C2 9.91549 2 8.77128 2.5192 7.82274C3.0384 6.87421 3.98695 6.28551 5.88403 5.10813L7.88403 3.86687C9.88939 2.62229 10.8921 2 12 2C13.1079 2 14.1106 2.62229 16.116 3.86687L18.116 5.10812C20.0131 6.28551 20.9616 6.87421 21.4808 7.82274C22 8.77128 22 9.91549 22 12.2039V13.725C22 17.6258 22 19.5763 20.8284 20.7881C19.6569 22 17.7712 22 14 22H10C6.22876 22 4.34315 22 3.17157 20.7881C2 19.5763 2 17.6258 2 13.725V12.2039Z" opacity=".5"/><path fill="currentColor" d="M11.25 18C11.25 18.4142 11.5858 18.75 12 18.75C12.4142 18.75 12.75 18.4142 12.75 18V15C12.75 14.5858 12.4142 14.25 12 14.25C11.5858 14.25 11.25 14.5858 11.25 15V18Z"/></symbol>
 </svg>
 
-<script src="data.js?v=11"></script>
-<script src="app.js?v=11"></script>
+<script src="data.js?v=12"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>
