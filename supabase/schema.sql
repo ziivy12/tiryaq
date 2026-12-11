@@ -1,0 +1,3 @@
+-- applied 2026-12-11 as migration tiryaq_init (project zbm-lobby-screen)
+-- schema tiryaq: hits (rate limit), cache (verified explanations, 120 days)
+-- RPCs (service_role only): tiryaq_hit(ip, op) 60/h · 250/day per IP · 6000/day global; tiryaq_cache_get(k); tiryaq_cache_put(k, v)
