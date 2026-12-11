@@ -74,6 +74,9 @@ async function suggest(q) {
     }
     return out;
   }
+  const om = await omanByTrade(q).catch(() => []);
+  const seenT = new Set();
+  for (const it of om) { const nm = title(it.t.split(/\s+\d/)[0]); if (seenT.has(nm)) continue; seenT.add(nm); out.push({ label: nm, sub: "مسجّل في عُمان · " + it.i.map((x) => x.n).join(" + "), term: it.t }); if (out.length >= 3) break; }
   const j = await getJSON(`${RX}/approximateTerm.json?term=${encodeURIComponent(q)}&maxEntries=25&option=1`).catch(() => null);
   const c = j?.approximateGroup?.candidate || [];
   const seen = new Set();
@@ -266,6 +269,14 @@ async function openTerm(term, display, rxcui) {
   const busy = toastBusy("جارٍ البحث…");
   try {
     let r = await rxResolve(t);
+    if (!r && /^[a-z]/i.test(t)) {
+      // Omani trade name: the MOH list gives its active ingredients
+      const om = await omanByTrade(t);
+      if (om[0]) {
+        const US = Object.fromEntries(Object.entries(INN).map(([us, inn]) => [inn, us]));
+        r = await rxResolve(om[0].i.map((x) => { const w = x.n.toLowerCase().split(" ")[0]; return US[w] || w; }).join(" / "));
+      }
+    }
     if (!r && /^[a-z]/i.test(t)) {
       // Gulf trade name unknown to RxNorm: the Saudi registry gives its scientific name
       const q = t.toLowerCase().split(/\s+/)[0];
@@ -519,8 +530,67 @@ async function loadReg(ctx, ings, brand) {
         <div class="row2"><span class="price">${it.price ? esc(it.price) + " ر.س" : ""}</span>${legal(it.legal || "")}</div>
         ${it.href ? `<a href="https://www.sfda.gov.sa${esc(it.href)}" target="_blank" rel="noopener">تفاصيل السجل ↗</a>` : ""}</div>`).join("")}</div>`
       : `<p style="color:var(--mute);margin:0">${any ? "لم نجد منتجاً مسجلاً بنفس المادة الفعالة في نتائج السجل السعودي." : "تعذر الوصول إلى سجل هيئة الغذاء والدواء السعودية الآن."}</p>`}
-    <div class="omn">${ic("shield")}<span>وزارة الصحة العُمانية لا تتيح حالياً سجلاً إلكترونياً عاماً للأدوية للبحث فيه، لذلك نعرض السجل السعودي كمرجع خليجي رسمي. للتأكد من تسجيل دوائك في عُمان اسأل الصيدلي.</span></div>
+    <div class="omn">${ic("globe")}<span>مرجع خليجي إضافي إلى جانب القائمة العُمانية الرسمية. الأسعار هنا بالريال السعودي.</span></div>
   </div>`;
+  reveal();
+}
+
+
+/* ---------- Oman MOH registered products (official price list) ---------- */
+let OMAN = null;
+async function omanData() {
+  if (OMAN) return OMAN;
+  const r = await fetch("oman.json", { cache: "force-cache" });
+  const j = await r.json();
+  for (const it of j.items) {
+    it._k = it.i.map((x) => x.n.toLowerCase().replace(/[^a-z]/g, ""));
+    it._t = it.t.toLowerCase();
+  }
+  OMAN = j;
+  return j;
+}
+const keyOf = (n) => innOf(n).replace(/[^a-z]/g, "");
+// products whose active ingredients are exactly the wanted ones
+function omanMatch(data, ings) {
+  const want = ings.map((i) => keyOf(i.name));
+  return data.items.filter((it) => it._k.length === want.length && want.every((w) => it._k.some((k) => k.startsWith(w) || (w.length > 6 && k.startsWith(w.slice(0, w.length - 1))))));
+}
+// a Latin trade name typed by the user → Omani products of that brand (plain product first)
+async function omanByTrade(q) {
+  const d = await omanData().catch(() => null); if (!d) return [];
+  const s = q.toLowerCase().trim(); if (s.length < 3) return [];
+  let m = d.items.filter((it) => it._t.split(/[\s\-]+/)[0] === s.split(/\s+/)[0]);
+  if (!m.length) m = d.items.filter((it) => it._t.startsWith(s));
+  return m.sort((a, b) => a.i.length - b.i.length || a.t.length - b.t.length);
+}
+async function loadOman(ctx, ings, brand) {
+  const z = $("#omanZone"); if (!z) return;
+  let d;
+  try { d = await omanData(); } catch { z.innerHTML = ""; return; }
+  if (ctx.run !== RUN || !$("#omanZone")) return;
+  let items = omanMatch(d, ings);
+  // the brand the user searched for comes first
+  const b = (brand || "").toLowerCase().split(/\s+/)[0];
+  if (b) items.sort((x, y) => (y._t.startsWith(b) ? 1 : 0) - (x._t.startsWith(b) ? 1 : 0));
+  // one card per product, with every pack size and its price
+  const groups = [];
+  const byT = new Map();
+  for (const it of items) { const k = it.t.toUpperCase(); if (!byT.has(k)) { byT.set(k, { ...it, packs: [] }); groups.push(byT.get(k)); } byT.get(k).packs.push(it); }
+  const show = groups.slice(0, 6);
+  const card = (g) => `<div class="rcard om">
+      <b>${esc(title(g.t))}</b>
+      <span class="meta">${esc(g.i.map((x) => `${x.n}${x.s ? " " + x.s : ""}`).join(" + "))}</span>
+      <div class="packs">${g.packs.map((x) => `<span><em>${esc(x.p)}</em><b>${x.pr ? esc(x.pr) + " ر.ع" : "—"}</b></span>`).join("")}</div>
+      <span class="regno">${esc(g.m)}${g.m ? " · " : ""}<span class="ltr">${esc(g.packs.map((x) => x.r).join("، "))}</span></span></div>`;
+  z.innerHTML = `<div class="reg omanp rv">
+    <h3><span class="flag om">${ic("shield")}</span>مسجّل في سلطنة عُمان</h3>
+    <p class="d">من القائمة الرسمية للمستحضرات الصيدلانية المسجلة وأسعارها، الصادرة عن مركز سلامة الدواء بوزارة الصحة العُمانية (آخر تحديث ${esc(d.meta.updated)}). الأسعار بالريال العُماني كما اعتمدتها الوزارة.</p>
+    ${show.length ? `<div class="rgrid">${show.map(card).join("")}</div>
+      ${groups.length > show.length ? `<button class="btn sec sm" id="omMore" style="margin-top:12px">عرض كل المنتجات (${groups.length})</button>` : ""}`
+      : `<p style="color:var(--mute);margin:0">لم نجد منتجاً بنفس المادة الفعالة في القائمة العُمانية الرسمية. قد يكون مسجلاً باسم علمي مختلف، فاسأل الصيدلي.</p>`}
+    <div class="omn">${ic("doc")}<span>المصدر: <a href="${esc(d.meta.url)}" target="_blank" rel="noopener">وزارة الصحة — مركز سلامة الدواء ↗</a>. وجود المنتج في القائمة يعني أنه مسجل في عُمان، والسعر هو السعر المعتمد للجمهور.</span></div>
+  </div>`;
+  const more = $("#omMore"); if (more) more.onclick = () => { $(".omanp .rgrid").innerHTML = groups.map(card).join(""); more.remove(); };
   reveal();
 }
 
@@ -563,9 +633,9 @@ function home() {
       <div class="fcard rv" style="--g1:#14705f;--g2:#0d4f43"><div class="ft">${ic("doc")}</div><h3>من النشرة الرسمية</h3><p>المعلومة من النشرة المعتمدة لدى الجهة الرقابية، لا من منتديات أو مواقع عامة.</p></div>
       <div class="fcard rv" style="--g1:#2e6fd8;--g2:#1e4fa8"><div class="ft">${ic("checkc")}</div><h3>كل جملة لها دليل</h3><p>زر «النشرة» بجانب كل معلومة يعرض النص الأصلي، والجملة التي لا دليل لها تُحذف تلقائياً.</p></div>
       <div class="fcard rv" style="--g1:#f5b14c;--g2:#e07b39"><div class="ft">${ic("user")}</div><h3>ما يخصك أنت</h3><p>الجرعة المكتوبة لعمرك، وتنبيهات تخص أمراضك المزمنة وأدويتك الأخرى.</p></div>
-      <div class="fcard rv" style="--g1:#0f7a4a;--g2:#0a5c37"><div class="ft">${ic("globe")}</div><h3>مرجع خليجي</h3><p>الأسماء التجارية المسجلة في السعودية مع السعر وطريقة الصرف، من سجل هيئة الغذاء والدواء.</p></div>
+      <div class="fcard rv" style="--g1:#d0342c;--g2:#0f7a4a"><div class="ft">${ic("shield")}</div><h3>مسجّل في عُمان</h3><p>الأسماء التجارية الموجودة في عُمان وأسعارها الرسمية، من قائمة وزارة الصحة العُمانية، ومعها السجل السعودي.</p></div>
     </div>
-    <div class="srcbar rv"><span>FDA <em>إدارة الغذاء والدواء الأمريكية</em></span><span>SFDA <em>هيئة الغذاء والدواء السعودية</em></span><span>RxNorm <em>المكتبة الوطنية للطب</em></span><span>DailyMed <em>النشرات الكاملة</em></span></div>
+    <div class="srcbar rv"><span>وزارة الصحة العُمانية <em>قائمة الأدوية المسجلة وأسعارها</em></span><span>FDA <em>إدارة الغذاء والدواء الأمريكية</em></span><span>SFDA <em>هيئة الغذاء والدواء السعودية</em></span><span>RxNorm <em>المكتبة الوطنية للطب</em></span><span>DailyMed <em>النشرات الكاملة</em></span></div>
     <div class="how rv" style="margin-top:34px">
       <div><h2>كيف يعمل ترياق؟</h2><p>أربع خطوات، وكل خطوة لها مصدر معروف تقدر تتحقق منه.</p></div>
       <div class="steps" style="grid-template-columns:repeat(2,1fr)">
@@ -580,7 +650,7 @@ function home() {
   $$(".chip[data-t], .ticker button").forEach((b) => b.onclick = () => openTerm(b.dataset.t, b.dataset.t));
   $$(".chip[data-rx]").forEach((b) => b.onclick = () => (location.hash = `#/drug/${b.dataset.rx}?n=${encodeURIComponent(b.dataset.n)}`));
   const hp = $("#hpProf"); if (hp) hp.onclick = goProfile;
-  countUp($("#stSrc"), 2, 900); countUp($("#stVer"), 100, 1600);
+  countUp($("#stSrc"), 3, 900); countUp($("#stVer"), 100, 1600);
   getJSON(`${FDA}?limit=1`, { ttl: 86400e3 }).then((j) => { const n = j?.meta?.results?.total; if (n) countUp($("#stLab"), n, 1800); }).catch(() => {});
 }
 
@@ -655,11 +725,12 @@ function drugMissing(shown, res, why) {
   app.innerHTML = `<section class="wrap page fade">
     <div class="crumbs"><a href="#/">البحث</a> ${ic("chev")} <span>${nm}</span></div>
     <div class="alert blu">${ic("doc")}<div><h4>لا توجد نشرة FDA رسمية لهذا الدواء</h4>
-    <p>${ing ? `المادة الفعالة: <span class="ltr">${esc(ing)}</span>. ` : ""}هذا الدواء غالباً غير مسوّق في الولايات المتحدة، فلا توجد له نشرة في قاعدة FDA. ترياق لا يكتب شرحاً من غير نشرة رسمية، فراجع النشرة الموجودة داخل العبوة أو اسأل الصيدلي. وتحت تجد تسجيله في السجل السعودي إن وُجد.</p></div></div>
+    <p>${ing ? `المادة الفعالة: <span class="ltr">${esc(ing)}</span>. ` : ""}هذا الدواء غالباً غير مسوّق في الولايات المتحدة، فلا توجد له نشرة في قاعدة FDA. ترياق لا يكتب شرحاً من غير نشرة رسمية، فراجع النشرة الموجودة داخل العبوة أو اسأل الصيدلي. وتحت تجد تسجيله وسعره في عُمان والسعودية إن وُجد.</p></div></div>
+    <div id="omanZone"></div>
     <div id="regZone"></div>
     <div style="margin-top:22px">${searchHTML(false)}</div></section>`;
   bindSearch();
-  if (res?.ings?.length) loadReg({ run: RUN }, res.ings, /^[a-z]/i.test(shown) ? shown : "");
+  if (res?.ings?.length) { loadOman({ run: RUN }, res.ings, /^[a-z]/i.test(shown) ? shown : ""); loadReg({ run: RUN }, res.ings, /^[a-z]/i.test(shown) ? shown : ""); }
 }
 
 function renderDrug(ctx) {
@@ -710,7 +781,7 @@ function renderDrug(ctx) {
     </div>
     <nav class="dtabs" id="dtabs">
       <button data-go="you">${ic("user")} لك</button><button data-go="aiZone">${ic("doc")} الشرح</button>
-      <button data-go="regZone">${ic("globe")} في الخليج</button><button data-go="ask">${ic("chat")} اسأل</button><button data-go="raw">${ic("layers")} النشرة</button>
+      <button data-go="omanZone">${ic("shield")} في عُمان</button><button data-go="ask">${ic("chat")} اسأل</button><button data-go="raw">${ic("layers")} النشرة</button>
     </nav>
     ${(rts.length > 1 || typeBtns || strBtns) ? `<div class="variants"><span>الشكل:</span>${variantBtns}${typeBtns}${strBtns}</div>` : ""}
     ${isOtc && st ? `<div class="alert blu" style="padding:12px 16px">${ic("pill")}<p>الجرعات في هذه النشرة لمنتج تركيزه <b class="ltr">${esc(st)} mg</b> في القرص أو الجرعة الواحدة. تأكد أن تركيز دوائك هو نفسه، وإذا كان مختلفاً اختر التركيز الصحيح من الأعلى.</p></div>` : ""}
@@ -718,7 +789,8 @@ function renderDrug(ctx) {
     <div id="you" data-anchor></div>
     <div id="clockZone"></div>
     <div id="aiZone" data-anchor><div class="loading-ai"><span class="spin"></span><div>نكتب الشرح العربي ونطابق كل جملة مع نص النشرة… <span style="color:var(--mute)">(أول مرة قد تستغرق حتى دقيقة، وبعدها يفتح فوراً)</span></div></div></div>
-    <div id="regZone" data-anchor></div>
+    <div id="omanZone" data-anchor></div>
+    <div id="regZone"></div>
     <div class="ask" id="ask" data-anchor>
       <h3>${ic("chat")} اسأل عن هذا الدواء</h3>
       <p class="d">نجيبك من النشرة الرسمية فقط، ومع الإجابة النص الذي اعتمدنا عليه. إذا لم تذكر النشرة الجواب نقول لك ذلك بوضوح.</p>
@@ -760,7 +832,9 @@ function renderDrug(ctx) {
   // explain + personal + gulf registry
   loadExplain(ctx);
   loadYou(ctx);
-  loadReg(ctx, res.ings, res.brand || (AR_RE.test(display) ? arBrand(display) : display));
+  const brandQ = res.brand || (AR_RE.test(display) ? arBrand(display) : display);
+  loadOman(ctx, res.ings, brandQ);
+  loadReg(ctx, res.ings, brandQ);
 }
 
 function citeBtn(b, i) {
@@ -1070,7 +1144,7 @@ function aboutPage() {
       <a href="https://open.fda.gov/apis/drug/label/" target="_blank" rel="noopener">${ic("doc")}<div><b>نشرات الأدوية الرسمية — openFDA</b><span>النشرات المعتمدة (Structured Product Labeling) التي تقدمها الشركات لإدارة الغذاء والدواء الأمريكية، وتُحدَّث يومياً.</span></div></a>
       <a href="https://dailymed.nlm.nih.gov/" target="_blank" rel="noopener">${ic("link")}<div><b>DailyMed — المكتبة الوطنية الأمريكية للطب</b><span>لكل نشرة نعرض رابطها في DailyMed لتقرأها كاملة كما نُشرت.</span></div></a>
       <a href="https://www.sfda.gov.sa/en/drugs-list" target="_blank" rel="noopener">${ic("globe")}<div><b>سجل الأدوية — الهيئة العامة للغذاء والدواء السعودية (SFDA)</b><span>الأسماء التجارية المسجلة في السعودية، التركيز، السعر، وطريقة الصرف (بوصفة أو بدون)، ونعرضها مع كل دواء.</span></div></a>
-      <a href="https://moh.gov.om/media/ns4p1sgi/guide-for-reporting-adverse-drug-reactions-quality-problems.pdf" target="_blank" rel="noopener">${ic("shield")}<div><b>وزارة الصحة العُمانية — مركز سلامة الدواء</b><span>الجهة الرقابية على الأدوية في عُمان. لا تتيح حالياً قاعدة بيانات أدوية عامة للبحث، لكن تقدر من خلالها الإبلاغ عن أي عرض جانبي أو مشكلة في جودة دواء.</span></div></a>
+      <a href="https://moh.gov.om/media/ns4p1sgi/guide-for-reporting-adverse-drug-reactions-quality-problems.pdf" target="_blank" rel="noopener">${ic("shield")}<div><b>وزارة الصحة العُمانية — مركز سلامة الدواء</b><span>«قائمة المستحضرات الصيدلانية المسجلة وأسعارها» الرسمية (تحديث 01-12-2026): نعرض منها مع كل دواء الأسماء التجارية المسجلة في عُمان وسعرها المعتمد بالريال العُماني. ومن المركز نفسه تقدر تبلغ عن أي عرض جانبي.</span></div></a>
       <a href="https://lhncbc.nlm.nih.gov/RxNav/" target="_blank" rel="noopener">${ic("pill")}<div><b>قاموس الأدوية RxNorm</b><span>يربط الأسماء التجارية حول العالم (مثل بنادول وأوجمنتين) بالمادة الفعالة الصحيحة.</span></div></a>
     </div>
     <h2>كيف نضمن الدقة؟</h2>
