@@ -638,7 +638,7 @@ function home() {
     <h1 class="fade">اعرف دواءك<br><em>من مصدره الرسمي</em></h1>
     <p class="lead fade">اكتب اسم الدواء أو صوّر العلبة</p>
     <div class="perks fade">
-      <span>${i3("pill", 22)} مسجّل في عُمان وسعره</span>
+      <span>${i3("pill", 22)} سعره الرسمي في عُمان</span>
       <span>${i3("page", 22)} شرح عربي من النشرة</span>
       <span>${i3("stethoscope", 22)} جرعتك حسب عمرك</span>
     </div>
