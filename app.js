@@ -1301,11 +1301,13 @@ async function shrink(file) {
   const url = c.toDataURL("image/jpeg", 0.86);
   return { mime: "image/jpeg", data: url.split(",")[1], url };
 }
-$("#camIn").addEventListener("change", async (e) => {
+const onPick = async (e) => {
   for (const f of [...e.target.files].slice(0, 3 - camImgs.length)) { try { camImgs.push(await shrink(f)); } catch {} }
   e.target.value = "";
   paintThumbs();
-});
+};
+$("#camIn").addEventListener("change", onPick);
+$("#galIn").addEventListener("change", onPick);
 function paintThumbs() {
   $("#camThumbs").innerHTML = camImgs.map((im, i) => `<div><img src="${im.url}" alt=""><button data-i="${i}" aria-label="حذف">×</button></div>`).join("");
   $$("#camThumbs button").forEach((b) => b.onclick = () => { camImgs.splice(+b.dataset.i, 1); paintThumbs(); });
