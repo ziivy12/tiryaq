@@ -2,6 +2,7 @@
 // Every statement the AI writes must carry a verbatim quote from the official FDA label;
 // quotes are verified here against the label text and unverified statements are dropped.
 // Secrets: GEMINI_API_KEY (preferred) | OPENAI_API_KEY | ANTHROPIC_API_KEY ; optional OPENFDA_KEY
+// Read-aloud: ELEVENLABS_API_KEY (+ optional TTS_VOICE, TTS_MODEL); mp3s cached in public bucket tiryaq-tts
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const ORIGINS = [/^https:\/\/ziivy12\.github\.io$/, /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/];
@@ -390,10 +391,97 @@ async function readBox(imgs: Img[]) {
   };
 }
 
+// ---------- read aloud (ElevenLabs) ----------
+// Text is built here from the cached, quote-verified explanation, so the endpoint can't be used as a free TTS proxy.
+// Each drug is voiced once and stored in the public bucket; later listeners get the stored file at no cost.
+const TTS_VOICE = Deno.env.get("TTS_VOICE") || "t8atLZaWuCcW6gENDwwa"; // Ashraf — calm documentary narrator (MSA)
+const TTS_MODEL = Deno.env.get("TTS_MODEL") || "eleven_v4";
+const TTS_V = "t1";
+const TTS_GROUPS: [string, string][] = [
+  ["uses", "دواعي الاستعمال"], ["how", "طريقة الاستعمال والجرعة"], ["avoid", "لا تستخدمه إذا"],
+  ["warnings", "تحذيرات مهمة"], ["side_serious", "أوقفه واطلب المساعدة فورا إذا ظهر"],
+];
+const UNITS: [RegExp, string][] = [
+  [/(\d)\s*mg\b/gi, "$1 ملغ"], [/(\d)\s*mcg\b/gi, "$1 ميكروغرام"], [/(\d)\s*ml\b/gi, "$1 مل"], [/(\d)\s*g\b/gi, "$1 غرام"],
+  [/(\d)\s*%/g, "$1 بالمئة"], [/ملجم/g, "ملغ"],
+];
+function ttsClean(t: string) {
+  let x = String(t || "").replace(/[\u064B-\u0652\u0670]/g, "").replace(/[\u0400-\u04FF\u3000-\u9FFF]/g, "")
+    .replace(/\s*\([^()]*[A-Za-z][^()]*\)/g, ""); // Latin names in brackets: the Arabic is already there
+  for (const [re, r] of UNITS) x = x.replace(re, r);
+  return x.replace(/[«»"“”]/g, "").replace(/\s+/g, " ").trim().replace(/[.،؛:]+$/, "");
+}
+function ttsScript(r: any, name: string) {
+  const parts: string[] = [];
+  const nm = ttsClean(r.name_ar || name);
+  if (nm) parts.push(nm + ".");
+  if (r.summary?.t) parts.push(ttsClean(r.summary.t) + ".");
+  for (const [g, title] of TTS_GROUPS) {
+    const l = (r.groups?.[g] || []).map((b: any) => ttsClean(b.t)).filter(Boolean);
+    if (l.length) parts.push(`${title}:\n` + l.map((x: string) => x + ".").join("\n"));
+  }
+  parts.push("هذه المعلومات للتوعية، ولا تغني عن استشارة الطبيب أو الصيدلي.");
+  let out = parts.join("\n\n");
+  if (out.length > 2600) out = out.slice(0, out.lastIndexOf(".", 2600) + 1);
+  return out;
+}
+async function sha(s: string) {
+  const b = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
+  return [...b].map((x) => x.toString(16).padStart(2, "0")).join("").slice(0, 32);
+}
+// GET ?op=tts&set_id=… → 302 to the stored mp3, or a live mp3 stream (playback starts in ~2 s)
+// that is also saved to the bucket in the background for the next listener.
+async function readAloud(req: Request, setId: string, ip: string): Promise<Response> {
+  const H = cors(req);
+  const fail = (e: string, st = 503) => new Response(JSON.stringify({ error: e }), { status: st, headers: { ...H, "content-type": "application/json" } });
+  const key = Deno.env.get("ELEVENLABS_API_KEY");
+  if (!key) return fail("tts_off");
+  const L = await fetchLabel(setId);
+  const ver = `${L.version || ""}:${L.effective_time || ""}`;
+  const { data: ex } = await sb.rpc("tiryaq_cache_get", { p_k: `explain:${PROMPT_VERSION}:${setId}:${ver}` });
+  if (!ex) return fail("no_explain", 409);
+  const text = ttsScript(ex, L.openfda?.brand_name?.[0] || "");
+  const h = await sha(`${TTS_V}|${TTS_VOICE}|${TTS_MODEL}|${text}`);
+  const ck = `tts:${h}`, path = `${TTS_V}/${h}.mp3`;
+  const { data: hit } = await sb.rpc("tiryaq_cache_get", { p_k: ck });
+  if (hit?.url) return new Response(null, { status: 302, headers: { ...H, location: hit.url, "cache-control": "no-store" } });
+  const { data: rl } = await sb.rpc("tiryaq_hit", { p_ip: ip, p_op: "tts" });
+  if (rl && rl.ok === false) return fail("rate", 429);
+  const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${TTS_VOICE}/stream?output_format=mp3_44100_128`, {
+    method: "POST", headers: { "xi-api-key": key, "content-type": "application/json", accept: "audio/mpeg" },
+    body: JSON.stringify({ text, model_id: TTS_MODEL, language_code: "ar", voice_settings: { stability: 0.6, similarity_boost: 0.8, speed: 0.95 } }),
+  });
+  if (!r.ok || !r.body) { console.error("tts", r.status, (await r.text()).slice(0, 300)); return fail([401, 402, 429].includes(r.status) ? "tts_quota" : "tts_failed"); }
+  const [toClient, toStore] = r.body.tee();
+  const save = (async () => {
+    const chunks: Uint8Array[] = []; let n = 0;
+    const rd = toStore.getReader();
+    for (;;) { const { done, value } = await rd.read(); if (done) break; chunks.push(value); n += value.length; }
+    if (n < 20000) return; // incomplete — don't keep a broken file
+    const all = new Uint8Array(n); let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
+    const up = await sb.storage.from("tiryaq-tts").upload(path, all, { contentType: "audio/mpeg", upsert: true, cacheControl: "31536000" });
+    if (up.error) { console.error("tts_upload", up.error.message); return; }
+    const url = sb.storage.from("tiryaq-tts").getPublicUrl(path).data.publicUrl;
+    await sb.rpc("tiryaq_cache_put", { p_k: ck, p_v: { url, chars: text.length } });
+  })().catch((e) => console.error("tts_save", String(e)));
+  // @ts-ignore EdgeRuntime is provided by Supabase
+  if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(save);
+  return new Response(toClient, { headers: { ...H, "content-type": "audio/mpeg", "cache-control": "no-store" } });
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors(req) });
   const ready = !!(Deno.env.get("GEMINI_API_KEY") || Deno.env.get("OPENAI_API_KEY") || Deno.env.get("ANTHROPIC_API_KEY"));
-  if (req.method === "GET") return J(req, { ready, v: PROMPT_VERSION });
+  if (req.method === "GET") {
+    const u = new URL(req.url);
+    if (u.searchParams.get("op") === "tts") {
+      const id = String(u.searchParams.get("set_id") || "");
+      if (!UUID.test(id)) return J(req, { error: "bad_id" }, 400);
+      const ip = (req.headers.get("cf-connecting-ip") || req.headers.get("x-forwarded-for") || "?").split(",")[0].trim();
+      try { return await readAloud(req, id, ip); } catch (e) { console.error("tts", String(e).slice(0, 300)); return J(req, { error: "tts_failed" }, 502); }
+    }
+    return J(req, { ready, tts: !!Deno.env.get("ELEVENLABS_API_KEY"), v: PROMPT_VERSION });
+  }
   if (req.method !== "POST") return J(req, { error: "method" }, 405);
   let body: any;
   try { body = await req.json(); } catch { return J(req, { error: "bad_json" }, 400); }

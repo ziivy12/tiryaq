@@ -1039,22 +1039,37 @@ async function doAsk(setId, q) {
   }
 }
 
-/* ---------- speech ---------- */
-function stopSpeak() { try { speechSynthesis.cancel(); } catch {} }
+/* ---------- speech (ElevenLabs voice, streamed then stored on the server) ---------- */
+let VOICE = null;
+const speakBtnIdle = () => `${ic("sound")} اقرأ لي`;
+function speakUi(state) {
+  const b = $("#aSpeak"); if (!b) return;
+  b.classList.toggle("speaking", state === "play");
+  b.classList.toggle("busy", state === "load");
+  b.innerHTML = state === "load" ? `<span class="spin"></span> نجهّز القراءة…`
+    : state === "play" ? `<span class="eq"><i></i><i></i><i></i><i></i></span> إيقاف القراءة` : speakBtnIdle();
+}
+function stopSpeak() {
+  if (VOICE) { try { VOICE.pause(); VOICE.removeAttribute("src"); VOICE.load(); } catch {} VOICE = null; }
+  speakUi("idle");
+}
 function speak(ctx) {
-  if (!("speechSynthesis" in window)) return toast("المتصفح لا يدعم القراءة الصوتية.");
-  if (speechSynthesis.speaking) { stopSpeak(); return; }
+  if (VOICE) { stopSpeak(); return; }
   const r = ctx.explain;
-  if (!r) return toast("انتظر حتى يكتمل الشرح العربي.");
-  const parts = [ctx.nameAr || ctx.display];
-  if (r.summary) parts.push(r.summary.t);
-  for (const [g, t] of GROUPS) { const l = r.groups[g]; if (l?.length && ["uses", "how", "avoid", "warnings", "side_serious"].includes(g)) parts.push(t + ". " + l.map((b) => b.t).join(". ")); }
-  const u = new SpeechSynthesisUtterance(parts.join(". "));
-  u.lang = "ar-SA"; u.rate = 0.95;
-  const v = speechSynthesis.getVoices().find((x) => /^ar/i.test(x.lang));
-  if (v) u.voice = v; else if (!speechSynthesis.getVoices().length) {} else return toast("لا يوجد صوت عربي في هذا الجهاز.");
-  speechSynthesis.speak(u);
-  toast("اضغط «اقرأ لي» مرة أخرى للإيقاف");
+  if (!r || !r.set_id) return toast("انتظر حتى يكتمل الشرح العربي.");
+  const a = new Audio(); VOICE = a;
+  a.preload = "auto";
+  a.src = `${FN}?op=tts&set_id=${encodeURIComponent(r.set_id)}`;
+  speakUi("load");
+  a.addEventListener("playing", () => { if (VOICE === a) speakUi("play"); });
+  a.addEventListener("waiting", () => { if (VOICE === a) speakUi("load"); });
+  a.addEventListener("ended", () => { if (VOICE === a) { VOICE = null; speakUi("idle"); } });
+  a.addEventListener("error", () => {
+    if (VOICE !== a) return;
+    VOICE = null; speakUi("idle");
+    toast("تعذّر تشغيل القراءة الصوتية الآن، حاول بعد قليل.");
+  });
+  a.play().catch(() => {});
 }
 
 /* ---------- CABINET ---------- */
